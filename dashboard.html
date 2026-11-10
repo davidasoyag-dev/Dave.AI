@@ -2469,7 +2469,7 @@ function rClean(md){
   if(!md) return '';
   var s = String(md);
   // drop a trailing "Sources" block (heading, bold or plain line) up to the Note:/FOLLOWUPS lines
-  s = s.replace(/(^|\n)[ \t]*(?:#{1,6}[ \t]*)?\**[ \t]*(?:Sources?|References?|Bibliography|Further reading|Links?)[ \t]*:?[ \t]*\**[ \t]*(?:\n(?![ \t]*(?:Note[ \t]*:|FOLLOWUPS[ \t]*:))[^\n]*)*/gi, '$1');
+  s = s.replace(/(^|\n)[ \t]*(?:#{1,6}[ \t]*)?\**[ \t]*(?:Sources?|References?|Bibliography|Further reading|Links?)\b[ \t]*\**[ \t]*:?[ \t]*\**[ \t]*(?=\n|$)(?:\n(?![ \t]*(?:Note[ \t]*:|FOLLOWUPS[ \t]*:))[^\n]*)*/gi, '$1');
   s = s.replace(/\[(?:https?:\/\/[^\]\s]+)\]\((?:https?:\/\/[^)\s]+)\)/g, '');                 // [url](url)
   s = s.replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, '$1');                     // [text](url) -> text
   s = s.replace(/\(?\bhttps?:\/\/[^\s)<>\]]+\)?/g, '');                                        // bare URLs
