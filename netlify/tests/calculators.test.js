@@ -46,4 +46,17 @@ has(c.courtLevel('ewca/civ/2019/704'), 'Court of Appeal');
 has(c.courtLevel('eat/2026/146'), 'Employment Appeal Tribunal');
 assert.ok(c.isApproved('https://www.gov.uk/foo') && c.isApproved('https://ico.org.uk/x') && c.isApproved('https://www.judiciary.uk/y'));
 assert.ok(!c.isApproved('https://www.bailii.org/x') && !c.isApproved('https://www.davidsonmorris.com/x') && !c.isApproved('https://evilgov.uk.example.com/'));
+// Relevant date (s.145(5)-(6)): statutory notice is counted from the date notice was given
+const shortNotice = { age_at_dismissal: 45, start_date: '2015-03-01', dismissal_date: '2026-12-29', weekly_pay: 500 };
+const withShort = x => c.calcRedundancy(Object.assign({}, shortNotice, x));
+has(withShort({ notice_shorter_than_statutory: true, notice_given_date: '2026-12-01' }), 'to the relevant date 2027-02-16 = 11 complete year');
+has(withShort({ notice_given_date: '2026-12-01' }), 'to the relevant date 2027-02-16 = 11 complete year');
+has(withShort({ notice_given_date: '2026-09-01' }), 'Relevant date not moved from 2026-12-29');
+// No notice at all: counted from the date employment ended
+has(withShort({ payment_in_lieu: true, dismissal_date: '2026-12-01' }), 'to the relevant date 2027-02-16 = 11 complete year');
+// Refusals start with "Give " so that failed results can be detected
+assert.ok(withShort({ notice_shorter_than_statutory: true }).indexOf('Give ') === 0);
+assert.ok(withShort({ payment_in_lieu: true, notice_shorter_than_statutory: true }).indexOf('Give ') === 0);
+assert.ok(withShort({ notice_given_date: '2027-01-05' }).indexOf('Give ') === 0);
+assert.ok(withShort({ notice_given_date: '1 December' }).indexOf('Give ') === 0);
 console.log('all calculator tests passed');
