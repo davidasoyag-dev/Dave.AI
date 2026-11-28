@@ -308,16 +308,28 @@ function completeYears(a, b){           // whole years from a to b
   if(addMonths(a, y * 12) > b) y--;
   return Math.max(0, y);
 }
+// Length of SERVICE (not age) in whole months. ERA 1996 s.211(1): the period begins with the day work starts, so the last
+// day counts. n months are complete at the end of the day before the corresponding date; where the final month has no
+// such day (29th to 31st), at the end of that month's last day.
+function serviceMonths(start, last){
+  const upTo = addDays(last, 1);
+  let m = 0;
+  for(;;){
+    let due = addMonths(start, m + 1);
+    if(due.getUTCDate() < start.getUTCDate()) due = addDays(due, 1);
+    if(due > upTo) return m;
+    m++;
+  }
+}
 const money = n => '£' + (Math.round(n * 100) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function calcNotice(a){
   const start = pd(a.start_date), given = pd(a.notice_given_date);
   if(!start || !given) return 'Give start_date and notice_given_date as YYYY-MM-DD.';
-  if(given < start) return 'notice_given_date is before start_date.';
-  const years = completeYears(start, given);
-  const months = completeYears(start, given) * 12 + (() => { let m = 0; while(addMonths(start, m + 1) <= given) m++; return m % 12; })();
+  if(given < start) return 'Give a notice_given_date that is on or after start_date.';
+  const months = serviceMonths(start, given), years = Math.floor(months / 12);
   let weeks, why;
-  if(addMonths(start, 1) > given){ weeks = 0; why = 'under one month of continuous employment: no statutory minimum notice (s.86(1) applies from one month)'; }
+  if(months < 1){ weeks = 0; why = 'under one month of continuous employment: no statutory minimum notice (s.86(1) applies from one month)'; }
   else if(years < 2){ weeks = 1; why = 'one month or more but under 2 years: 1 week (s.86(1)(a))'; }
   else if(years < 12){ weeks = years; why = years + ' complete years (2 to under 12): 1 week per year (s.86(1)(b))'; }
   else { weeks = 12; why = '12 or more complete years: 12 weeks (s.86(1)(c))'; }
@@ -326,28 +338,34 @@ function calcNotice(a){
     'Continuous employment: ' + iso(start) + ' to notice date ' + iso(given) + ' = ' + years + ' complete year(s) (' + months + ' month(s) in total)\n' +
     'Rule applied: ' + why + '\nStatutory minimum notice: ' + weeks + ' week(s)\n' +
     (weeks ? 'Notice given on ' + human(given) + ' runs out on ' + human(end) + ' (notice date + ' + weeks * 7 + ' days). The contract may require longer notice.' : '') +
-    '\nAssumes continuity of employment is measured to the date notice is given and is unbroken.';
+    '\nAssumes continuity of employment is unbroken and is measured to the date notice is given, counting both the first day of work and that day (s.211(1)).';
 }
 
 function calcRedundancy(a){
   let age = Math.floor(Number(a.age_at_dismissal)), pay = Number(a.weekly_pay);
   const start = pd(a.start_date), end0 = pd(a.dismissal_date), dob = a.date_of_birth ? pd(a.date_of_birth) : null;
   let cap = a.weekly_pay_cap === undefined || a.weekly_pay_cap === null || a.weekly_pay_cap === '' ? null : Number(a.weekly_pay_cap);
-  if(a.date_of_birth && !dob) return 'date_of_birth must be YYYY-MM-DD.';
+  if(a.date_of_birth && !dob) return 'Give date_of_birth as YYYY-MM-DD.';
   if(dob && end0 && !(age >= 16)) age = completeYears(dob, end0);
   if(!isFinite(age) || age < 16 || age > 110 || !isFinite(pay) || pay <= 0 || !start || !end0 || end0 < start) return 'Give age_at_dismissal (or date_of_birth), start_date, dismissal_date (YYYY-MM-DD) and weekly_pay.';
   if(cap !== null && !(cap > 0)) cap = null;
-  // s.145(5): if the employer's notice (or payment in lieu) was shorter than the s.86 minimum, the
-  // "relevant date" is the date the statutory minimum notice would have expired
+  const given = a.notice_given_date ? pd(a.notice_given_date) : null;
+  if(a.notice_given_date && (!given || given < start || given > end0)) return 'Give notice_given_date as YYYY-MM-DD, on or after start_date and no later than dismissal_date.';
+  if(a.notice_shorter_than_statutory === true && !given) return 'Give notice_given_date (the date the employer gave notice, YYYY-MM-DD). Some notice was given but less than the statutory minimum, and s.145(5)-(6) counts the statutory notice from that date, not from the date employment ended. No figure has been calculated.';
+  // s.145(5)-(6): if the s.86 minimum notice, given on the date notice was actually given (or, where none was given,
+  // on the date employment ended), would expire after the dismissal date, that later date is the "relevant date"
   let end = end0, ext = '';
-  if(a.payment_in_lieu === true || a.notice_shorter_than_statutory === true){
-    const yrs = completeYears(start, end0);
-    const w = addMonths(start, 1) > end0 ? 0 : (yrs < 2 ? 1 : Math.min(12, yrs));
-    const later = addDays(end0, w * 7);
-    if(w > 0 && later > end0){ end = later; ext = 'Relevant date moved from ' + iso(end0) + ' to ' + iso(end) + ' (s.145(5): the date the statutory minimum notice of ' + w + ' week(s) would have expired), for the purposes of s.155 and s.162(1).\n'; }
+  if(given || a.payment_in_lieu === true){
+    const material = given || end0;
+    // same s.86 rule as calc_notice, so the two calculators cannot disagree
+    const w = Number(calcNotice({ start_date: iso(start), notice_given_date: iso(material) }).match(/Statutory minimum notice: (\d+) week/)[1]);
+    const later = addDays(material, w * 7);
+    const from = iso(material) + (given ? ', the date the employer gave notice' : ', the date employment ended, as no earlier notice date was supplied');
+    if(w > 0 && later > end0){ end = later; ext = 'Relevant date moved from ' + iso(end0) + ' to ' + iso(end) + ' (s.145(5)-(6): the date the statutory minimum notice of ' + w + ' week(s) would have expired if given on ' + from + '), for the purposes of s.155 and s.162(1).\n'; }
+    else ext = 'Relevant date not moved from ' + iso(end0) + ': statutory minimum notice of ' + w + ' week(s), counted from ' + from + ', does not expire after it (s.145(5)-(6)).\n';
   }
   if(dob && end !== end0) age = completeYears(dob, end);
-  const totalYears = completeYears(start, end), years = Math.min(20, totalYears);
+  const totalYears = Math.floor(serviceMonths(start, end) / 12), years = Math.min(20, totalYears);
   if(totalYears < 2) return 'CALCULATION: statutory redundancy pay\n' + ext + 'Service to the relevant date is ' + totalYears + ' complete year(s). Statutory redundancy pay needs at least 2 years\' continuous service (Employment Rights Act 1996 s.155), so the statutory amount is £0.00.';
   const rows = []; let weeks = 0;
   for(let i = 0; i < years; i++){
@@ -360,7 +378,7 @@ function calcRedundancy(a){
   }
   const used = cap !== null ? Math.min(pay, cap) : pay;
   return 'CALCULATION: statutory redundancy pay (Employment Rights Act 1996 s.162)\n' + ext +
-    'Service: ' + iso(start) + ' to the relevant date ' + iso(end) + ' = ' + totalYears + ' complete year(s)' + (totalYears > 20 ? ' (only the last 20 count, s.162(3))' : '') + '\n' +
+    'Service: ' + iso(start) + ' to the relevant date ' + iso(end) + ' = ' + totalYears + ' complete year(s), counting both the first and last day (s.211(1))' + (totalYears > 20 ? ' (only the last 20 count, s.162(3))' : '') + '\n' +
     'Rule applied (s.162(2)): reckoning back from the relevant date, 1.5 weeks\' pay for a year in which the employee was not below 41 throughout (age at the start of that year is 41 or more), 1 week for a year not below 22 throughout (and not within the 1.5 band), and half a week for any other year.\n' +
     rows.join('\n') + '\nTotal: ' + weeks + ' week(s)\n' +
     'Weekly pay: ' + money(pay) + (cap !== null ? '; statutory cap supplied: ' + money(cap) + (pay > cap ? ' (cap applies, so ' + money(cap) + ' is used)' : ' (not exceeded)') : '; NO statutory weekly cap was supplied, so none has been applied: check the current limit, which rises each April') + '\n' +
@@ -369,15 +387,16 @@ function calcRedundancy(a){
 }
 
 function calcTimeLimit(a){
-  const edt = pd(a.event_date), months = a.months === undefined ? 3 : Math.floor(Number(a.months));
-  if(!edt || !(months >= 1 && months <= 12)) return 'Give event_date as YYYY-MM-DD (and optionally months, default 3).';
+  const edt = pd(a.event_date), months = Math.floor(Number(a.months));
+  if(!edt || !(months >= 1 && months <= 12)) return 'Give event_date as YYYY-MM-DD and months (1 to 12), taken from the current provision you read, including its commencement and transitional rules. There is no default period.';
   const primary = addDays(addMonths(edt, months), -1);
   // Month-end edge case: the event date's day does not exist in the target month (e.g. 30 Nov + 3 months)
   const tm = new Date(Date.UTC(edt.getUTCFullYear(), edt.getUTCMonth() + months, 1));
   const lastOfTarget = new Date(Date.UTC(tm.getUTCFullYear(), tm.getUTCMonth() + 1, 0)).getUTCDate();
   const edge = edt.getUTCDate() > lastOfTarget;
   let out = 'CALCULATION: time limit\nEvent date (e.g. effective date of termination): ' + human(edt) + '\n' +
-    'Primary limit: ' + months + ' months beginning with that date, so the last day to present the claim is ' + human(primary) + ' (event date + ' + months + ' months - 1 day).';
+    'Primary limit: ' + months + ' months beginning with that date, so the last day to present the claim is ' + human(primary) + ' (event date + ' + months + ' months - 1 day).\n' +
+    'The ' + months + '-month period was supplied to this calculator, not worked out by it: it depends on the claim type and event date, so check it against the provision and its transitional rules.';
   const A = a.ec_day_a ? pd(a.ec_day_a) : null, B = a.ec_day_b ? pd(a.ec_day_b) : null;
   if(a.ec_day_a || a.ec_day_b){
     if(!A || !B || B < A) return out + '\nACAS dates not understood: give ec_day_a (day the early conciliation notification was received) and ec_day_b (day the certificate was received/issued) as YYYY-MM-DD.';
@@ -449,9 +468,9 @@ function toolDefs(latestNews){
     { name: 'calc_notice', description: 'EXACT calculator: the statutory minimum notice an employer must give (ERA 1996 s.86) and the date it runs out. Use it instead of working this out yourself. Local, nothing is sent anywhere.',
       input_schema: { type: 'object', properties: { start_date: { type: 'string', description: 'start of continuous employment, YYYY-MM-DD' }, notice_given_date: { type: 'string', description: 'date notice is given, YYYY-MM-DD' } }, required: ['start_date', 'notice_given_date'] } },
     { name: 'calc_redundancy_pay', description: 'EXACT calculator: statutory redundancy pay (ERA 1996 s.155/s.162) with year-by-year working. Read the current statutory weekly pay cap first (latest Employment Rights (Increase of Limits) Order on legislation.gov.uk) and pass it as weekly_pay_cap.',
-      input_schema: { type: 'object', properties: { age_at_dismissal: { type: 'number', description: 'age in whole years at the dismissal date (or give date_of_birth)' }, date_of_birth: { type: 'string', description: 'optional, YYYY-MM-DD, for an exact result' }, start_date: { type: 'string', description: 'start of continuous employment, YYYY-MM-DD' }, dismissal_date: { type: 'string', description: 'date employment ends, YYYY-MM-DD' }, payment_in_lieu: { type: 'boolean', description: 'true if the employee was dismissed without notice or with less than the statutory minimum notice (s.145(5) moves the relevant date later)' }, weekly_pay: { type: 'number', description: 'gross weekly pay in pounds' }, weekly_pay_cap: { type: 'number', description: 'current statutory cap on a week\'s pay in pounds, from the legislation you read' } }, required: ['start_date', 'dismissal_date', 'weekly_pay'] } },
-    { name: 'calc_time_limit', description: 'EXACT calculator: the last day to bring a claim (default 3 months less a day) including the ACAS early conciliation extension (ERA 1996 s.207B).',
-      input_schema: { type: 'object', properties: { event_date: { type: 'string', description: 'e.g. effective date of termination, YYYY-MM-DD' }, months: { type: 'number', description: 'the limit in months. Default 3, but set it from the CURRENT provision you read (e.g. s.111(2) ERA 1996): reforms such as the Employment Rights Act 2025 may change it' }, ec_day_a: { type: 'string', description: 'day ACAS received the early conciliation notification, YYYY-MM-DD' }, ec_day_b: { type: 'string', description: 'day the early conciliation certificate was received, YYYY-MM-DD' } }, required: ['event_date'] } },
+      input_schema: { type: 'object', properties: { age_at_dismissal: { type: 'number', description: 'age in whole years at the dismissal date (or give date_of_birth)' }, date_of_birth: { type: 'string', description: 'optional, YYYY-MM-DD, for an exact result' }, start_date: { type: 'string', description: 'start of continuous employment, YYYY-MM-DD' }, dismissal_date: { type: 'string', description: 'date employment ends, YYYY-MM-DD' }, payment_in_lieu: { type: 'boolean', description: 'true ONLY if NO notice at all was given (dismissed without notice, with or without a payment in lieu); s.145(5) then counts the statutory notice from dismissal_date' }, notice_shorter_than_statutory: { type: 'boolean', description: 'true if SOME notice was given but less than the statutory minimum; notice_given_date is then required (do not use payment_in_lieu for this)' }, notice_given_date: { type: 'string', description: 'date the employer gave notice, YYYY-MM-DD. Pass it whenever notice was given before employment ended: s.145(5)-(6) counts the statutory notice from this date. Never guess it' }, weekly_pay: { type: 'number', description: 'gross weekly pay in pounds' }, weekly_pay_cap: { type: 'number', description: 'current statutory cap on a week\'s pay in pounds, from the legislation you read' } }, required: ['start_date', 'dismissal_date', 'weekly_pay'] } },
+    { name: 'calc_time_limit', description: 'EXACT calculator: the last day to bring a claim, for a limitation period in months that you supply, including the ACAS early conciliation extension (ERA 1996 s.207B). The period depends on the event date and the claim type and must be read from the current provision.',
+      input_schema: { type: 'object', properties: { event_date: { type: 'string', description: 'e.g. effective date of termination, YYYY-MM-DD' }, months: { type: 'number', description: 'the limit in months, from the CURRENT provision you read. There is no default. s.111(2) ERA 1996 now says six months (changed from 1 October 2026); check the transitional rule for earlier events' }, ec_day_a: { type: 'string', description: 'day ACAS received the early conciliation notification, YYYY-MM-DD' }, ec_day_b: { type: 'string', description: 'day the early conciliation certificate was received, YYYY-MM-DD' } }, required: ['event_date', 'months'] } },
     { name: 'calc_arithmetic', description: 'EXACT calculator for any other sum: numbers, + - * / ^ ( ) and min, max, round, floor, ceil, abs. Use it for every calculation not covered above.',
       input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'e.g. min(620, 700) * 13.5' } }, required: ['expression'] } }
   );
