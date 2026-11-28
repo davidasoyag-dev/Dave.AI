@@ -890,7 +890,12 @@ async function downloadMyDocs(){
   var txt = 'Dave.AI: my documents (exported ' + new Date().toLocaleString('en-GB') + ')' + sep +
     docs.map(function(d){
       var when = d.created ? new Date(d.created).toLocaleString('en-GB') : (d.date || '');
-      return 'Title: ' + (d.name || 'Untitled') + '\nType: ' + (d.type || '') + '\nDate: ' + when + '\n\n' + String(d.content == null ? '' : d.content);
+      var body = String(d.content == null ? '' : d.content);
+      // Research: turn markdown and chart blocks into plain text. No rClean here: this is the
+      // user's copy of their records, so links and source lists stored with an answer stay in.
+      var rp = d.type === 'Research' ? researchParts(body) : null;
+      if(rp) body = 'Q: ' + rp.q + '\n\nA: ' + mdToPlain(rp.a);
+      return 'Title: ' + (d.name || 'Untitled') + '\nType: ' + (d.type || '') + '\nDate: ' + when + '\n\n' + body;
     }).join(sep) + '\n';
   var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
   var url = URL.createObjectURL(blob);
@@ -1417,15 +1422,18 @@ function escHtml(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/
 // (inline SVG/HTML, every string escaped), never running anything the AI wrote.
 var VZ_COLORS = ['#3558a8','#e08a2e','#2e9e8f','#8fb0ee','#0f1f3d','#b9cdf5'];
 function vzStr(x, n){ return escHtml(String(x == null ? '' : x).slice(0, n || 200)); }
-function vzNum(x){ x = Number(x); return isFinite(x) ? x : null; }
+// Only a real number (or a numeric string) counts: null, '', true, '£719' and '12 weeks' are all null
+function vzNum(x){ if(typeof x === 'string' && x.trim() !== '') x = Number(x); return typeof x === 'number' && isFinite(x) ? x : null; }
 function vzFmt(n){ return Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('en-GB') : String(Math.round(n * 100) / 100); }
 function vzWrap(title, inner, label){
   return '<div class="vz" role="group" aria-label="' + vzStr(label || title || 'Visual', 120) + '">' + (title ? '<div class="vz-title">' + vzStr(title, 140) + '</div>' : '') + inner + '</div>';
 }
 function vzChart(j){
   var labels = (j.labels || []).slice(0, 12).map(function(l){ return String(l).slice(0, 24); });
+  var bad = (j.series || []).slice(0, 4).some(function(s){ return labels.some(function(_, i){ return vzNum(s && s.values && s.values[i]) === null; }); });
+  if(bad) return '<div class="vz vz-pending">Chart not shown: some figures were missing or not numbers. Use the written answer.</div>';
   var series = (j.series || []).slice(0, 4).map(function(s){
-    return { name: String((s && s.name) || ''), values: labels.map(function(_, i){ var v = vzNum(s && s.values && s.values[i]); return v === null ? 0 : v; }) };
+    return { name: String((s && s.name) || ''), values: labels.map(function(_, i){ return vzNum(s && s.values && s.values[i]); }) };
   });
   if(!labels.length || !series.length) return '';
   var type = (j.type === 'line' || j.type === 'pie') ? j.type : 'bar', unit = vzStr(j.unit || '', 20), W = 640, H = 300, svg = '';
@@ -1581,7 +1589,7 @@ function mdToPlain(src){
   src = (src||'').replace(/```(chart|timeline|compare|steps)\s*([\s\S]*?)```/g, function(_, kind, raw){
     try {
       var j = JSON.parse(raw.trim()), t = (j.title ? j.title + '\n' : '');
-      if(kind === 'chart') (j.labels||[]).forEach(function(l,i){ t += '- ' + l + ': ' + (j.series||[]).map(function(s){ return s.values[i]; }).join(' / ') + (j.unit ? ' ' + j.unit : '') + '\n'; });
+      if(kind === 'chart') (j.labels||[]).forEach(function(l,i){ t += '- ' + l + ': ' + (j.series||[]).map(function(s){ var v = s && s.values ? s.values[i] : null; return ((j.series.length > 1 && s && s.name) ? s.name + ' = ' : '') + (v == null || v === '' ? 'not given' : v); }).join(' / ') + (j.unit ? ' ' + j.unit : '') + '\n'; });
       if(kind === 'timeline') (j.events||[]).forEach(function(e){ t += '- ' + e.date + ': ' + e.title + (e.detail ? ' (' + e.detail + ')' : '') + '\n'; });
       if(kind === 'compare') (j.rows||[]).forEach(function(r){ t += '- ' + r.label + ': ' + (j.columns||[]).map(function(c,i){ return c + ' = ' + (r.values||[])[i]; }).join('; ') + '\n'; });
       if(kind === 'steps') (j.steps||[]).forEach(function(s,i){ t += (i+1) + '. ' + s.title + (s.detail ? ': ' + s.detail : '') + '\n'; });
@@ -2464,16 +2472,19 @@ function renderChat(){
   el.scrollTop=el.scrollHeight;
 }
 
-// Research answers never show links, a Sources list or [n] markers (the evidence stays server-side).
+// Research answers never show links or a Sources list (the evidence stays server-side).
+// Fenced blocks (```chart etc., closed or still streaming) pass through untouched. Bracketed
+// numbers are left alone: they are paragraph pinpoints ("at [45]"), and the prompts forbid [n] markers.
 function rClean(md){
   if(!md) return '';
-  var s = String(md);
+  return String(md).split(/(```[\s\S]*?(?:```|$))/).map(function(part, i){ return i % 2 ? part : rCleanText(part); }).join('');
+}
+function rCleanText(s){
   // drop a trailing "Sources" block (heading, bold or plain line) up to the Note:/FOLLOWUPS lines
   s = s.replace(/(^|\n)[ \t]*(?:#{1,6}[ \t]*)?\**[ \t]*(?:Sources?|References?|Bibliography|Further reading|Links?)\b[ \t]*\**[ \t]*:?[ \t]*\**[ \t]*(?=\n|$)(?:\n(?![ \t]*(?:Note[ \t]*:|FOLLOWUPS[ \t]*:))[^\n]*)*/gi, '$1');
   s = s.replace(/\[(?:https?:\/\/[^\]\s]+)\]\((?:https?:\/\/[^)\s]+)\)/g, '');                 // [url](url)
   s = s.replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, '$1');                     // [text](url) -> text
   s = s.replace(/\(?\bhttps?:\/\/[^\s)<>\]]+\)?/g, '');                                        // bare URLs
-  s = s.replace(/\s?\[\d{1,2}(?:\s*[,\u2013-]\s*\d{1,2})*\](?!\()/g, '');                         // [1] [2,3] markers
   return s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
 }
 function copyResearch(i, btn){
@@ -2637,7 +2648,13 @@ function renderDocs(list){
     '</div>';
   }).join('')+'</div>';
 }
+// Saved Research is 'Q: question\n\nA: raw answer'. null if the text isn't in that shape.
+function researchParts(c){
+  var m = String(c == null ? '' : c).match(/^Q:\s*([\s\S]*?)\n\nA:\s*([\s\S]*)$/);
+  return m ? { q: m[1].trim(), a: m[2].trim() } : null;
+}
 var _docModalReturn = null;
+var _docModalText = ''; // what the viewer's Copy and Download use
 function viewDoc(k, opener){
   var d = docs[docIndex(k)];
   if(!d) return;
@@ -2648,7 +2665,19 @@ function viewDoc(k, opener){
   if(d.type === 'Review'){
     try { body = reviewToText(JSON.parse(body)); } catch(e){}
   }
-  document.getElementById('doc-modal-body').textContent = body;
+  var el = document.getElementById('doc-modal-body');
+  var rp = d.type === 'Research' ? researchParts(body) : null;
+  // The same element shows every document type, so set both style and content each time
+  el.style.whiteSpace = rp ? 'normal' : 'pre-wrap';
+  if(rp){
+    // Show it as the Research view does. Citations aren't clickable here (no question box to send them to).
+    el.innerHTML = '<div style="white-space:pre-wrap;font-weight:600;margin-bottom:16px">Q: ' + escHtml(rp.q) + '</div>' +
+      '<div class="msg-a-body">' + mdToHtml(rClean(rp.a)).replace(/<span class="md-cite" onclick="[^"]*">/g, '<span>') + '</div>';
+    body = 'Q: ' + rp.q + '\n\nA: ' + mdToPlain(rClean(rp.a));
+  } else {
+    el.textContent = body;
+  }
+  _docModalText = body;
   document.getElementById('doc-modal').style.display = 'flex';
   setBgInert(true, true);
   var cb = document.getElementById('doc-modal-close'); if(cb) cb.focus();
@@ -2667,7 +2696,7 @@ document.addEventListener('keydown', function(e){
   if(e.key === 'Escape'){ e.preventDefault(); closeDocModal(); return; }
   if(e.key !== 'Tab') return;
   // Keep Tab / Shift+Tab inside the dialog (the page behind it is also inert)
-  var f = Array.prototype.filter.call(m.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])'), function(x){ return !x.disabled && x.offsetParent !== null; });
+  var f = Array.prototype.filter.call(m.querySelectorAll('button,[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"])'), function(x){ return !x.disabled && x.offsetParent !== null; });
   if(!f.length) return;
   var first = f[0], last = f[f.length-1];
   if(!m.contains(document.activeElement)){ e.preventDefault(); first.focus(); }
@@ -2680,10 +2709,10 @@ function uzKey(e, id){
   e.preventDefault();
   var f = document.getElementById(id); if(f) f.click();
 }
-function copyDocModal(btn){ copyText(document.getElementById('doc-modal-body').textContent, btn); }
+function copyDocModal(btn){ copyText(_docModalText, btn); }
 function dlDocModal(){
   var title = document.getElementById('doc-modal-title').textContent;
-  var body  = document.getElementById('doc-modal-body').textContent;
+  var body  = _docModalText;
   var a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([body], {type:'text/plain'}));
   a.download = title.replace(/[^a-z0-9]/gi,'_') + '.txt';
