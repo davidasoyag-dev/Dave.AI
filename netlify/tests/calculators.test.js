@@ -12,15 +12,28 @@ has(c.calcRedundancy({ age_at_dismissal: 43, start_date: '2014-10-27', dismissal
 has(c.calcRedundancy({ age_at_dismissal: 43, start_date: '2014-10-27', dismissal_date: '2026-10-27', weekly_pay: 620, weekly_pay_cap: 751 }), 'Total: 13 week');
 has(c.calcRedundancy({ age_at_dismissal: 42, start_date: '2007-10-27', dismissal_date: '2026-10-27', weekly_pay: 150, weekly_pay_cap: 751 }), '= £2,925.00');
 has(c.calcRedundancy({ age_at_dismissal: 30, start_date: '2025-10-28', dismissal_date: '2026-10-27', weekly_pay: 500 }), '£0.00');
+// Service counts both the first and the last day (s.211(1))
+has(c.calcRedundancy({ age_at_dismissal: 30, start_date: '2024-03-01', dismissal_date: '2026-02-28', weekly_pay: 600 }), '= £1,200.00');
+has(c.calcRedundancy({ age_at_dismissal: 30, start_date: '2024-03-01', dismissal_date: '2026-02-27', weekly_pay: 600 }), '£0.00');
 
 // Notice (s.86) boundaries
 has(c.calcNotice({ start_date: '2024-10-27', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 2 week');
-has(c.calcNotice({ start_date: '2024-10-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 1 week');
+has(c.calcNotice({ start_date: '2024-10-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 2 week');
+has(c.calcNotice({ start_date: '2024-10-29', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 1 week');
 has(c.calcNotice({ start_date: '2026-09-27', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 1 week');
-has(c.calcNotice({ start_date: '2026-09-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 0 week');
-has(c.calcNotice({ start_date: '2014-10-27', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 12 week');
-has(c.calcNotice({ start_date: '2014-10-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 11 week');
-has(c.calcNotice({ start_date: '2020-02-29', notice_given_date: '2024-02-28' }), 'Statutory minimum notice: 3 week');
+has(c.calcNotice({ start_date: '2026-09-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 1 week');
+has(c.calcNotice({ start_date: '2026-09-29', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 0 week');
+has(c.calcNotice({ start_date: '2014-10-28', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 12 week');
+has(c.calcNotice({ start_date: '2014-10-29', notice_given_date: '2026-10-27' }), 'Statutory minimum notice: 11 week');
+has(c.calcNotice({ start_date: '2020-01-01', notice_given_date: '2021-12-31' }), 'Statutory minimum notice: 2 week');
+has(c.calcNotice({ start_date: '2020-02-29', notice_given_date: '2024-02-28' }), 'Statutory minimum notice: 4 week');
+has(c.calcNotice({ start_date: '2020-02-29', notice_given_date: '2024-02-27' }), 'Statutory minimum notice: 3 week');
+has(c.calcNotice({ start_date: '2026-01-31', notice_given_date: '2026-02-28' }), 'Statutory minimum notice: 1 week');
+has(c.calcNotice({ start_date: '2026-01-31', notice_given_date: '2026-02-27' }), 'Statutory minimum notice: 0 week');
+has(c.calcNotice({ start_date: '2024-02-29', notice_given_date: '2026-02-28' }), 'Statutory minimum notice: 2 week');
+has(c.calcNotice({ start_date: '2024-02-29', notice_given_date: '2026-02-27' }), 'Statutory minimum notice: 1 week');
+has(c.calcNotice({ start_date: '2026-01-01', notice_given_date: '2026-01-31' }), 'Statutory minimum notice: 1 week');
+has(c.calcNotice({ start_date: '2026-01-01', notice_given_date: '2026-01-30' }), 'Statutory minimum notice: 0 week');
 
 // Time limits (s.111, s.207B)
 has(c.calcTimeLimit({ event_date: '2026-09-03', months: 3 }), 'Wednesday 2 December 2026');

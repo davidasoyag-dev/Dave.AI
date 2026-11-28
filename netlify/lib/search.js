@@ -308,16 +308,28 @@ function completeYears(a, b){           // whole years from a to b
   if(addMonths(a, y * 12) > b) y--;
   return Math.max(0, y);
 }
+// Length of SERVICE (not age) in whole months. ERA 1996 s.211(1): the period begins with the day work starts, so the last
+// day counts. n months are complete at the end of the day before the corresponding date; where the final month has no
+// such day (29th to 31st), at the end of that month's last day.
+function serviceMonths(start, last){
+  const upTo = addDays(last, 1);
+  let m = 0;
+  for(;;){
+    let due = addMonths(start, m + 1);
+    if(due.getUTCDate() < start.getUTCDate()) due = addDays(due, 1);
+    if(due > upTo) return m;
+    m++;
+  }
+}
 const money = n => '£' + (Math.round(n * 100) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function calcNotice(a){
   const start = pd(a.start_date), given = pd(a.notice_given_date);
   if(!start || !given) return 'Give start_date and notice_given_date as YYYY-MM-DD.';
   if(given < start) return 'Give a notice_given_date that is on or after start_date.';
-  const years = completeYears(start, given);
-  const months = completeYears(start, given) * 12 + (() => { let m = 0; while(addMonths(start, m + 1) <= given) m++; return m % 12; })();
+  const months = serviceMonths(start, given), years = Math.floor(months / 12);
   let weeks, why;
-  if(addMonths(start, 1) > given){ weeks = 0; why = 'under one month of continuous employment: no statutory minimum notice (s.86(1) applies from one month)'; }
+  if(months < 1){ weeks = 0; why = 'under one month of continuous employment: no statutory minimum notice (s.86(1) applies from one month)'; }
   else if(years < 2){ weeks = 1; why = 'one month or more but under 2 years: 1 week (s.86(1)(a))'; }
   else if(years < 12){ weeks = years; why = years + ' complete years (2 to under 12): 1 week per year (s.86(1)(b))'; }
   else { weeks = 12; why = '12 or more complete years: 12 weeks (s.86(1)(c))'; }
@@ -326,7 +338,7 @@ function calcNotice(a){
     'Continuous employment: ' + iso(start) + ' to notice date ' + iso(given) + ' = ' + years + ' complete year(s) (' + months + ' month(s) in total)\n' +
     'Rule applied: ' + why + '\nStatutory minimum notice: ' + weeks + ' week(s)\n' +
     (weeks ? 'Notice given on ' + human(given) + ' runs out on ' + human(end) + ' (notice date + ' + weeks * 7 + ' days). The contract may require longer notice.' : '') +
-    '\nAssumes continuity of employment is measured to the date notice is given and is unbroken.';
+    '\nAssumes continuity of employment is unbroken and is measured to the date notice is given, counting both the first day of work and that day (s.211(1)).';
 }
 
 function calcRedundancy(a){
@@ -353,7 +365,7 @@ function calcRedundancy(a){
     else ext = 'Relevant date not moved from ' + iso(end0) + ': statutory minimum notice of ' + w + ' week(s), counted from ' + from + ', does not expire after it (s.145(5)-(6)).\n';
   }
   if(dob && end !== end0) age = completeYears(dob, end);
-  const totalYears = completeYears(start, end), years = Math.min(20, totalYears);
+  const totalYears = Math.floor(serviceMonths(start, end) / 12), years = Math.min(20, totalYears);
   if(totalYears < 2) return 'CALCULATION: statutory redundancy pay\n' + ext + 'Service to the relevant date is ' + totalYears + ' complete year(s). Statutory redundancy pay needs at least 2 years\' continuous service (Employment Rights Act 1996 s.155), so the statutory amount is £0.00.';
   const rows = []; let weeks = 0;
   for(let i = 0; i < years; i++){
@@ -366,7 +378,7 @@ function calcRedundancy(a){
   }
   const used = cap !== null ? Math.min(pay, cap) : pay;
   return 'CALCULATION: statutory redundancy pay (Employment Rights Act 1996 s.162)\n' + ext +
-    'Service: ' + iso(start) + ' to the relevant date ' + iso(end) + ' = ' + totalYears + ' complete year(s)' + (totalYears > 20 ? ' (only the last 20 count, s.162(3))' : '') + '\n' +
+    'Service: ' + iso(start) + ' to the relevant date ' + iso(end) + ' = ' + totalYears + ' complete year(s), counting both the first and last day (s.211(1))' + (totalYears > 20 ? ' (only the last 20 count, s.162(3))' : '') + '\n' +
     'Rule applied (s.162(2)): reckoning back from the relevant date, 1.5 weeks\' pay for a year in which the employee was not below 41 throughout (age at the start of that year is 41 or more), 1 week for a year not below 22 throughout (and not within the 1.5 band), and half a week for any other year.\n' +
     rows.join('\n') + '\nTotal: ' + weeks + ' week(s)\n' +
     'Weekly pay: ' + money(pay) + (cap !== null ? '; statutory cap supplied: ' + money(cap) + (pay > cap ? ' (cap applies, so ' + money(cap) + ' is used)' : ' (not exceeded)') : '; NO statutory weekly cap was supplied, so none has been applied: check the current limit, which rises each April') + '\n' +
