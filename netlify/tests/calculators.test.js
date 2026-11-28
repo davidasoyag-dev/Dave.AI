@@ -23,10 +23,13 @@ has(c.calcNotice({ start_date: '2014-10-28', notice_given_date: '2026-10-27' }),
 has(c.calcNotice({ start_date: '2020-02-29', notice_given_date: '2024-02-28' }), 'Statutory minimum notice: 3 week');
 
 // Time limits (s.111, s.207B)
-has(c.calcTimeLimit({ event_date: '2026-09-03' }), 'Wednesday 2 December 2026');
-has(c.calcTimeLimit({ event_date: '2026-09-03', ec_day_a: '2026-10-01', ec_day_b: '2026-10-15' }), 'Wednesday 16 December 2026');
-has(c.calcTimeLimit({ event_date: '2026-09-03', ec_day_a: '2026-11-20', ec_day_b: '2026-11-25' }), 'Friday 25 December 2026');
-has(c.calcTimeLimit({ event_date: '2026-11-30' }), 'MONTH-END EDGE CASE');
+has(c.calcTimeLimit({ event_date: '2026-09-03', months: 3 }), 'Wednesday 2 December 2026');
+has(c.calcTimeLimit({ event_date: '2026-09-03', months: 3, ec_day_a: '2026-10-01', ec_day_b: '2026-10-15' }), 'Wednesday 16 December 2026');
+has(c.calcTimeLimit({ event_date: '2026-09-03', months: 3, ec_day_a: '2026-11-20', ec_day_b: '2026-11-25' }), 'Friday 25 December 2026');
+has(c.calcTimeLimit({ event_date: '2026-12-31', months: 6 }), 'MONTH-END EDGE CASE');
+has(c.calcTimeLimit({ event_date: '2026-10-01', months: 6 }), 'Wednesday 31 March 2027');
+// No default period: without months the calculator must refuse
+assert.ok(c.calcTimeLimit({ event_date: '2026-10-01' }).indexOf('Give ') === 0);
 
 // Arithmetic
 has(c.calcArithmetic({ expression: 'min(620, 700) * 13' }), '= 8060');
