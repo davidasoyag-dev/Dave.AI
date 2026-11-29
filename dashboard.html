@@ -197,7 +197,8 @@ select.inp{cursor:pointer;}
 .msg-a-body .md-table th{text-align:left;font-weight:700;color:#1a2840;background:#eef3fb;padding:7px 10px;border:1px solid rgba(79,114,196,0.18);}
 .msg-a-body .md-table td{padding:7px 10px;border:1px solid rgba(79,114,196,0.13);color:#344268;vertical-align:top;}
 .msg-a-body .md-note{margin:14px 0 0;padding:10px 13px;background:rgba(150,98,10,0.07);border-left:3px solid #b07d18;border-radius:0 8px 8px 0;font-size:12px;color:#7a560f;line-height:1.6;}
-.msg-a-body .md-cite{color:#3558a8;font-weight:600;cursor:pointer;border-bottom:1px dotted rgba(53,88,168,0.45);}
+.msg-a-body .md-cite{display:inline;-webkit-appearance:none;appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;line-height:inherit;text-align:left;vertical-align:baseline;-webkit-user-select:text;user-select:text;color:#3558a8;font-weight:600;cursor:pointer;border-bottom:1px dotted rgba(53,88,168,0.45);}
+.msg-a-body .md-cite:focus-visible{outline:2px solid #3558a8;outline-offset:2px;border-radius:3px;}
 .msg-a-body .md-cite:hover{background:rgba(79,114,196,0.1);border-radius:3px;}
 .msg-a-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
 .msg-a-top .msg-a-lbl{margin-bottom:0;}
@@ -246,6 +247,8 @@ select.inp{cursor:pointer;}
 
 /* ── Plan cards ── */
 .plan-card{border:1.5px solid var(--border);border-radius:14px;padding:20px;transition:all .2s;cursor:default;}
+.bill-plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px;}
+@media(max-width:900px){.bill-plans{grid-template-columns:1fr;}}
 .plan-card.cur{border-color:var(--blue2);background:rgba(79,114,196,.07);}
 .plan-card:hover:not(.cur){border-color:var(--border2);background:rgba(79,114,196,.04);}
 .plan-name{font-family:var(--font);font-size:13px;font-weight:600;margin-bottom:4px;color:var(--muted);}
@@ -1516,33 +1519,103 @@ function renderVisual(kind, raw){
     return f ? f(j) : '';
   } catch(e){ return ''; }
 }
-function mdToHtml(src){
+// cite=true (Research view only) turns whole citations into buttons that fill the question box
+function mdToHtml(src, cite){
   if(!src) return '';
   var out = '', last = 0, m;
   VZ_RE.lastIndex = 0;
   while((m = VZ_RE.exec(src))){
-    out += mdToHtmlBase(src.slice(last, m.index)) + renderVisual(m[1], m[2]);
+    out += mdToHtmlBase(src.slice(last, m.index), cite) + renderVisual(m[1], m[2]);
     last = m.index + m[0].length;
   }
   var rest = src.slice(last);
   // A visual still being written while the answer streams: show a placeholder, not raw JSON
   var open = rest.search(/```(chart|timeline|compare|steps)\b/);
-  if(open !== -1) return out + mdToHtmlBase(rest.slice(0, open)) + '<div class="vz vz-pending">Preparing visual…</div>';
-  return out + mdToHtmlBase(rest);
+  if(open !== -1) return out + mdToHtmlBase(rest.slice(0, open), cite) + '<div class="vz vz-pending">Preparing visual…</div>';
+  return out + mdToHtmlBase(rest, cite);
 }
 
-function mdToHtmlBase(src){
+// ── Clickable citations ──
+// Only a complete citation is made clickable: case name + neutral citation or law
+// report, an Act with its year, or a section written next to its Act. A bare year or
+// bare section stays plain text. Input is already HTML-escaped (' is &#39;, & is &amp;).
+var CITE_RE = (function(){
+  var yr = '(?:18|19|20)\\d{2}';
+  var aw = '(?!Act\\b)[A-Z](?:[A-Za-z’\\-]|&#39;)+';
+  var ap = '\\([A-Z][A-Za-z\\-]+(?:\\s(?:of|and|for|to|the|against|&amp;|[A-Z0-9][A-Za-z0-9\\-]*))*\\)';
+  var act = '\\b' + aw + '(?:\\s(?:(?:of|and|for|from|to|at|&amp;|against the)\\s){0,3}(?:' + aw + '|' + ap + ')){0,14}(?:\\setc\\.)?\\sAct\\s' + yr + '(?![\\w/])';
+  var abbr = '\\b[A-Z][A-Za-z]{0,6}A\\s' + yr + '(?![\\w/])'; // ERA 1996, EqA 2010: only beside a section
+  var sec = '\\b(?:[Ss]ection\\s|[Ss]\\.\\s?|s\\s?)\\d+[A-Z]{0,2}(?:\\(\\d+[A-Z]{0,2}\\))*(?:\\([a-z]{1,4}\\))*';
+  var pw = '(?:(?:[A-Z]\\.)+|(?:Ltd|Co|St|Inc|Bros|Mr|Mrs|Dr)\\.|[a-z]?[A-Z](?:[A-Za-z’\\-]|&#39;)*|&amp;)';
+  var pp = '\\((?:[A-Z0-9]|on the application of|a firm|a minor|ex p)(?:[A-Za-z0-9’.\\-\\s]|&#39;|&amp;)*\\)';
+  var lc = '(?:(?:of the|for the|of|for|and|de|del|van|von|der|la|le|upon|plc)\\s)';
+  var rc = '(?:(?:of|for|and|de|del|van|von|der|la|le|upon|plc|the|in|on|ex|p|parte)\\s)';
+  var left = '\\b' + pw + '(?:\\s' + lc + '{0,3}(?:' + pw + '|' + pp + ')){0,14}(?:\\splc)?';
+  var right = pw + '(?:\\s' + rc + '{0,3}(?:' + pw + '|' + pp + ')){0,14}(?:\\splc)?';
+  var report = '\\[' + yr + '\\]\\s(?:(?:UKSC|UKHL|UKPC|UKEAT|EAT|UKUT|UKFTT|EWFC|CSIH|CSOH|NICA)\\s\\d+(?:\\s\\([A-Za-z]+\\))?' +
+    '|EWCA\\s(?:Civ|Crim)\\s\\d+|EWHC\\s\\d+(?:\\s\\([A-Za-z]+\\))?' +
+    '|(?:\\d\\s)?(?:AC|QB|KB|Ch|WLR|All\\sER(?:\\s\\(Comm\\))?|ICR|IRLR|BCLC|BCC|Fam|FSR|RPC|CMLR|Lloyd&#39;s\\sRep|Cr\\sApp\\sR)\\s\\d+)(?![\\w/])';
+  var open = '(?:<(?:em|strong)>){0,2}', shut = '(?:</(?:em|strong)>){0,2}';
+  var anyAct = '(?:' + act + '|' + abbr + ')';
+  return [
+    { kind:'case', re: new RegExp(open + '(?:(?:\\b(?:In re|Re)\\s' + right + ')|(?:' + left + '\\sv\\.?\\s' + right + '))' + shut + ',?\\s' + report, 'g') },
+    // section 98 of the Employment Rights Act 1996 / s.98(4) ERA 1996
+    { kind:'secact', re: new RegExp(sec + '(?:\\s(?:of|in)(?:\\sthe)?\\s|,?\\s)(' + anyAct + ')', 'g') },
+    // ERA 1996, s.98(4) / Employment Rights Act 1996 (s.98), unless the section belongs to what follows
+    { kind:'actsec', re: new RegExp(anyAct + '(?:,?\\s(?:at\\s)?' + sec + '|\\s\\(' + sec + '\\))' +
+        '(?![\\w(])(?!\\)?\\s*(?:[-–]|&amp;|and\\s|to\\s|or\\s)\\s*(?:\\d|\\(|[Ss]\\.))(?!\\s+(?:of|in)\\s+(?:the\\s+)?[A-Z])(?!,?\\s+(?:' + act + '))\\)?', 'g') },
+    { kind:'act', re: new RegExp(act, 'g') }
+  ];
+})();
+// Sentence openers that are not part of a case or Act name
+var CITE_LEAD = /^(?:(?:The|This|That|These|Those|In|Under|See|Also|Both|And|Or|But|If|Where|When|While|Whereas|However|Per|By|Of|For|To|At|On|As|With|From|Since|After|Before|Pursuant|Part|Schedule|Section|Note|Although|Following|Applying|Unlike|Like|Compare|Cf|Consider|Here|Thus|Notably|Indeed|Moreover|Furthermore|Recently|Later|Importantly|Similarly|Check|Read|Accordingly|[a-z]+)\s+)/;
+function citeFind(text){
+  var found = [];
+  CITE_RE.forEach(function(c){
+    var m; c.re.lastIndex = 0;
+    while((m = c.re.exec(text))){
+      var start = m.index, end = start + m[0].length, seg = m[0], before = text.slice(0, start), bad = false, tag;
+      if(c.kind === 'case' || c.kind === 'act'){
+        while(!/^(?:In re|Re)\s/.test(seg) && (tag = seg.match(CITE_LEAD))){ seg = seg.slice(tag[0].length); start += tag[0].length; }
+      }
+      // drop opening tags that close outside the citation, then require the rest to be balanced
+      while((tag = seg.match(/^<(em|strong)>/)) && seg.indexOf('</' + tag[1] + '>') === -1){ seg = seg.slice(tag[0].length); start += tag[0].length; }
+      ['em','strong'].forEach(function(n){ if(seg.split('<' + n + '>').length !== seg.split('</' + n + '>').length) bad = true; });
+      // a second "v" or a trading name just before means we only caught part of the name
+      if(c.kind === 'case') bad = bad || /(?:\sv\.?|t\/a)\s$/.test(before) || !/^(?:<[a-z]+>)*(?:In re\s|Re\s|[\s\S]*?\sv\.?\s)/.test(seg);
+      if(c.kind === 'act') bad = bad || !/^(?!Act\b)[A-Z]/.test(seg) || (/[A-Z][a-z\-]+,\s$/.test(before) && / and /.test(seg));
+      if(c.kind === 'secact') bad = bad || /(?:&#39;|’|[\-.\/])$/.test(before) || CITE_LEAD.test(m[1]);
+      if(c.kind === 'actsec') bad = bad || CITE_LEAD.test(seg);
+      if(bad) continue; // skip the whole match: a later start would only be a piece of it
+      if(!found.some(function(f){ return start < f.end && end > f.start; })) found.push({ start:start, end:end });
+    }
+  });
+  return found.sort(function(a, b){ return a.start - b.start; });
+}
+function citeWrap(html){
+  // links and code spans are left exactly as they are
+  var held = [];
+  var text = html.replace(/<a [^>]*>[\s\S]*?<\/a>|<code>[\s\S]*?<\/code>/g, function(m){ held.push(m); return '\u0001' + (held.length - 1) + '\u0001'; });
+  var out = '', last = 0;
+  citeFind(text).forEach(function(f){
+    var seg = text.slice(f.start, f.end);
+    // data-cite is cut from already-escaped text with tags removed, so it cannot break out of the attribute
+    out += text.slice(last, f.start) + '<button type="button" class="md-cite" title="Put a question about this in the question box" data-cite="' +
+      seg.replace(/<[^>]*>/g, '') + '" onclick="askCite(this.getAttribute(\'data-cite\'))">' + seg + '</button>';
+    last = f.end;
+  });
+  return (out + text.slice(last)).replace(/\u0001(\d+)\u0001/g, function(_, i){ return held[+i]; });
+}
+
+function mdToHtmlBase(src, cite){
   if(!src) return '';
-  var s = escHtml(src);
+  var s = escHtml(src).replace(/\u0001/g, '');
   var lines = s.split('\n');
   var out = '', list = null;
   function closeList(){ if(list){ out += '</' + list + '>'; list = null; } }
   function cells(row){ return row.trim().replace(/^\||\|$/g, '').split('|').map(function(c){ return c.trim(); }); }
   function inline(x){
-    return x
-      .replace(/\b([A-Z](?:[A-Za-z&'’]|&#39;)+(?:\s[A-Z](?:[A-Za-z&'’]|&#39;)+)*\sAct\s\d{4})\b/g, '<span class="md-cite" onclick="askCite(this.textContent)">$1</span>')
-      .replace(/\b(s\.?\s?\d+[A-Z]?(?:\(\d+\))?|section\s\d+[A-Z]?)\b/gi, '<span class="md-cite" onclick="askCite(this.textContent)">$1</span>')
-      .replace(/(\[\d{4}\])/g, '<span class="md-cite" onclick="askCite(this.textContent)">$1</span>')
+    var h = x
       .replace(/https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<)])+/g, function(m){
         // m is already HTML-escaped; only link plain http(s) URLs, with an escaped href
         var raw = m.replace(/&amp;/g, '&');
@@ -1553,6 +1626,7 @@ function mdToHtmlBase(src){
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+    return cite ? citeWrap(h) : h;
   }
   for(var i = 0; i < lines.length; i++){
     var t = lines[i].trim();
@@ -1966,10 +2040,13 @@ function dlDoc(){
 // Word download without a new library: an HTML document saved as .doc, which Word opens
 function dlDocWord(){
   if(!window._lastDraftText){ showNotice('Generate a draft first.', 'alert', {id:'validate'}); return; }
-  var body=mdToHtml(window._lastDraftText).replace(/ onclick="[^"]*"/g,'');
-  var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>'+escHtml(draftFileName())+'</title>'+
+  saveWordDoc(window._lastDraftText, draftFileName());
+}
+function saveWordDoc(md, name){
+  var body=mdToHtml(md);
+  var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>'+escHtml(name)+'</title>'+
     '<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.5}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}</style></head><body>'+body+'</body></html>';
-  saveBlob(new Blob(['\ufeff'+html],{type:'application/msword'}), draftFileName()+'.doc');
+  saveBlob(new Blob(['\ufeff'+html],{type:'application/msword'}), name+'.doc');
 }
 // A failed Refine puts the previous draft back on screen (it is unchanged) with the
 // reason above it, and keeps the typed instruction so the user can try again.
@@ -2472,7 +2549,7 @@ function renderChat(){
   var el=document.getElementById('cmsgs'); if(!el)return;
   el.innerHTML=chatMsgs.map(function(m,idx){
     if(m.role==='user') return '<div class="msg-u">'+escHtml(m.content)+'</div>';
-    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body">'+mdToHtml(rClean(m.content))+'</div>'+buildFollowups(m.followups)+'</div>';
+    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body">'+mdToHtml(rClean(m.content), true)+'</div>'+buildFollowups(m.followups)+'</div>';
   }).join('');
   el.scrollTop=el.scrollHeight;
 }
@@ -2499,8 +2576,14 @@ function copyResearch(i, btn){
 function escAttr(x){ return (x||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 // Ask a new research question programmatically
 function askResearch(q){ if(_rBusy) return; var i=document.getElementById('ri'); if(i){ i.value=q; autoGrow(i); } doR(); }
-// Clicking a highlighted citation asks the AI about it
-function askCite(text){ if(text) askResearch('Explain ' + text.trim() + ' and how it applies in practice under UK law.'); }
+// Clicking a citation writes a question about it in the box. Nothing is sent until the user sends it.
+function askCite(text){
+  if(!text) return;
+  if(_rBusy){ showNotice('Wait for the current answer to finish first.', 'status', {id:'validate'}); return; }
+  var i=document.getElementById('ri'); if(!i) return;
+  i.value='Explain ' + text.trim() + ' and how it applies in practice under UK law.';
+  autoGrow(i); i.focus();
+}
 // Follow-up question chips under the latest answer
 function buildFollowups(fu){
   if(!fu || !fu.length) return '';
@@ -2576,12 +2659,12 @@ async function doR(){
     var target=document.getElementById('r-streaming');
     var aiAct=aiAction('research'); aiAct.latestNews=_rNews;
     var a=await callAIStream(rSys, q, 2800, function(text){
-      if(target){ target.innerHTML=mdToHtml(rClean(stripFollowups(text))); if(el) el.scrollTop=el.scrollHeight; }
+      if(target){ target.innerHTML=mdToHtml(rClean(stripFollowups(text)), true); if(el) el.scrollTop=el.scrollHeight; }
     }, true, rHist, aiAct);
     if(a===null){ a=await callAI(rSys, q, 2800, true, rHist, aiAct); }
     if(aiOk(a)){
       var rPartial=a.indexOf(AI_PARTIAL_NOTE)!==-1; // checked before FOLLOWUPS stripping
-      if(target) target.innerHTML=mdToHtml(rClean(stripFollowups(a)));
+      if(target) target.innerHTML=mdToHtml(rClean(stripFollowups(a)), true);
       // Split out the follow-up questions
       var followups=[];
       var fm=a.match(/\n*FOLLOWUPS:\s*([^\n]+)\s*$/i);
@@ -2622,9 +2705,10 @@ function vHistory(){
       '<div style="background:#fff;border:1px solid #dbe3f1;border-radius:24px;box-shadow:0 40px 90px -20px rgba(11,23,48,.45);width:100%;max-width:760px;max-height:85vh;display:flex;flex-direction:column">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid #dbe3f1">' +
           '<div id="doc-modal-title" style="font-family:var(--display);font-size:16px;font-weight:700;color:var(--text)"></div>' +
-          '<div style="display:flex;gap:8px">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' +
             '<button class="btn btn-g" style="font-size:12px" onclick="copyDocModal(this)">Copy</button>' +
             '<button class="btn btn-g" style="font-size:11px" onclick="dlDocModal()">Download</button>' +
+            '<button class="btn btn-g" style="font-size:11px;display:none" id="doc-modal-word" onclick="dlDocModalWord()">Download .doc (Word)</button>' +
             '<button class="btn btn-g" style="font-size:11px" id="doc-modal-close" onclick="closeDocModal()">✕ Close</button>' +
           '</div>' +
         '</div>' +
@@ -2660,6 +2744,7 @@ function researchParts(c){
 }
 var _docModalReturn = null;
 var _docModalText = ''; // what the viewer's Copy and Download use
+var _docModalDraft = ''; // markdown of the Draft on show, for the Word download
 function viewDoc(k, opener){
   var d = docs[docIndex(k)];
   if(!d) return;
@@ -2673,12 +2758,19 @@ function viewDoc(k, opener){
   var el = document.getElementById('doc-modal-body');
   var rp = d.type === 'Research' ? researchParts(body) : null;
   // The same element shows every document type, so set both style and content each time
-  el.style.whiteSpace = rp ? 'normal' : 'pre-wrap';
+  var isDraft = d.type === 'Draft';
+  el.style.whiteSpace = (rp || isDraft) ? 'normal' : 'pre-wrap';
+  _docModalDraft = isDraft ? String(body) : '';
+  var wb = document.getElementById('doc-modal-word'); if(wb) wb.style.display = _docModalDraft ? '' : 'none';
   if(rp){
     // Show it as the Research view does. Citations aren't clickable here (no question box to send them to).
     el.innerHTML = '<div style="white-space:pre-wrap;font-weight:600;margin-bottom:16px">Q: ' + escHtml(rp.q) + '</div>' +
-      '<div class="msg-a-body">' + mdToHtml(rClean(rp.a)).replace(/<span class="md-cite" onclick="[^"]*">/g, '<span>') + '</div>';
+      '<div class="msg-a-body">' + mdToHtml(rClean(rp.a)) + '</div>';
     body = 'Q: ' + rp.q + '\n\nA: ' + mdToPlain(rClean(rp.a));
+  } else if(isDraft){
+    // Saved drafts are the model's markdown: show them as the Draft screen does
+    el.innerHTML = '<div class="msg-a-body">' + mdToHtml(String(body)) + '</div>';
+    body = mdToPlain(String(body));
   } else {
     el.textContent = body;
   }
@@ -2715,6 +2807,11 @@ function uzKey(e, id){
   var f = document.getElementById(id); if(f) f.click();
 }
 function copyDocModal(btn){ copyText(_docModalText, btn); }
+function dlDocModalWord(){
+  if(!_docModalDraft) return;
+  var title = document.getElementById('doc-modal-title').textContent;
+  saveWordDoc(_docModalDraft, title.replace(/[^a-z0-9]+/gi,'_').replace(/^_+|_+$/g,'') || 'document');
+}
 function dlDocModal(){
   var title = document.getElementById('doc-modal-title').textContent;
   var body  = _docModalText;
@@ -2967,7 +3064,7 @@ function vBilling(){
   return '<div class="view">' +
     '<div class="view-head"><div><div class="view-title">Billing & Plans</div><div class="view-sub">Manage your subscription and billing details.</div></div>' + portalBtn + '</div>' +
     trialBanner +
-    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px">' +
+    '<div class="bill-plans">' +
     mainPlans.map(function(p){
       var isCur = plan === p.key;
       return '<div class="plan-card '+(isCur?'cur':'')+'">' +
