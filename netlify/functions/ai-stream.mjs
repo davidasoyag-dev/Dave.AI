@@ -448,10 +448,12 @@ export default async (req) => {
     });
   }
 
-  // Wall-clock guard (F-20261017-8): the function is killed at 30s, so at ~27s end
-  // the stream cleanly with an SSE error event. The client already treats an
-  // error event / missing message_stop as "cut off" and flags the text as incomplete.
-  const remaining = Math.max(1000, 27000 - (Date.now() - startedAt));
+  // Wall-clock guard (F-20261017-8, F-20261129-5): Netlify documents a 60s limit
+  // for streaming functions, so at ~55s (counted from the start of the request,
+  // including sign-in, usage check and research) end the stream cleanly with an
+  // SSE error event. The client already treats an error event / missing
+  // message_stop as "cut off" and flags the text as incomplete.
+  const remaining = Math.max(1000, 55000 - (Date.now() - startedAt));
   const reader = upstream.body.getReader();
   let guardTimer;
   const guarded = new ReadableStream({
