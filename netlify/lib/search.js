@@ -243,12 +243,14 @@ async function tReadLegislation(a, clock){
   const p = String(a.provision || '').toLowerCase().match(/^(section|regulation|article|rule|schedule|paragraph)\s+(\d{1,4}[a-z]{0,3})\b/);
   if(!p) return 'Give provision as e.g. "section 86", "regulation 4", "article 3", "rule 12" or "schedule 1" (no sub-section letters).';
   const kind = p[1] === 'paragraph' ? 'section' : p[1];
-  const r = await getText(LEG + '/' + id + '/' + kind + '/' + p[2] + '/data.xml', 'application/xml', clock.left(6000));
-  if(!r.text) return r.status === 404 ? 'Could not find ' + kind + ' ' + p[2] + ' in ' + id + ' (check the number with legislation_contents).'
-    : 'Could not retrieve ' + kind + ' ' + p[2] + ' of ' + id + ' (legislation.gov.uk unavailable). Its wording was not checked.';
-  const d = provisionFromXml(r.text, RESULT_CHARS, kind + '-' + p[2]);
-  if(!d) return 'Could not read ' + kind + ' ' + p[2] + ' in ' + id + '.';
-  return (d.title || id) + ', ' + kind + ' ' + p[2] + (d.valid ? ' (current version valid from ' + d.valid + ')' : '') +
+  // legislation.gov.uk paths are case-sensitive: "section/27I" exists, "section/27i" is a 404
+  const num = p[2].toUpperCase();
+  const r = await getText(LEG + '/' + id + '/' + kind + '/' + num + '/data.xml', 'application/xml', clock.left(6000));
+  if(!r.text) return r.status === 404 ? 'Could not find ' + kind + ' ' + num + ' in ' + id + ' (check the number with legislation_contents).'
+    : 'Could not retrieve ' + kind + ' ' + num + ' of ' + id + ' (legislation.gov.uk unavailable). Its wording was not checked.';
+  const d = provisionFromXml(r.text, RESULT_CHARS, kind + '-' + num);
+  if(!d) return 'Could not read ' + kind + ' ' + num + ' in ' + id + '.';
+  return (d.title || id) + ', ' + kind + ' ' + num + (d.valid ? ' (current version valid from ' + d.valid + ')' : '') +
     (d.extent ? ' [applies in: ' + extentLabel(d.extent) + ']' : '') +
     (d.prospective ? '\n*** WARNING: this text includes provisions NOT YET IN FORCE (prospective). Check which parts apply now. ***' : '') +
     // kept above the text so that length limits cannot cut it off
@@ -624,7 +626,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
   const conv = agentMessages(messages);
   if(!conv.length) return '';
   const tools = toolDefs(!!(o.latestNews && braveKey));
-  const dossier = [], limits = [], empties = []; let used = 0, readPrimary = false;
+  const dossier = [], calcs = [], limits = [], empties = []; let used = 0, readPrimary = false;
   const seen = {};
   const started = new Date();
 
@@ -650,6 +652,8 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
         if(list.indexOf(line) === -1) list.push(line);
         return;
       }
+      // calculator results are short and exact: kept outside the budget, so earlier long reads cannot push them out
+      if(CALC_TOOLS.indexOf(r.u.name) !== -1){ if(calcs.indexOf(r.text) === -1) calcs.push(r.text); return; }
       if(used >= DOSSIER_CHARS) return;
       if(r.u.name === 'read_legislation' || r.u.name === 'read_judgment') readPrimary = true;
       const t = cap(r.text, DOSSIER_CHARS - used);
@@ -658,7 +662,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     });
     if(clock.over()) break;
   }
-  if(!dossier.length) return '';
+  if(!dossier.length && !calcs.length) return '';
   const cutoff = started.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   const head = readPrimary
     ? 'RESEARCH CUT-OFF: material retrieved live on ' + cutoff + ' from legislation.gov.uk and the National Archives Find Case Law' + (tools.some(t => t.name === 'search_govuk') ? ' and approved UK official bodies' : '') + '. Anything published or changed after that is not reflected.\n'
@@ -666,7 +670,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
   return head +
     (limits.length ? 'RESEARCH LIMITATIONS (these lookups did not succeed; do not claim they were checked):\n' + limits.slice(0, 8).map(l => '- ' + l).join('\n') + '\n' : '') +
     (empties.length ? 'SEARCHES WITH NO MATCHES (the source answered but found nothing for that wording; this does not show that none exists):\n' + empties.slice(0, 6).map(l => '- ' + l).join('\n') + '\n' : '') +
-    '\n' + dossier.join('\n\n---\n\n');
+    '\n' + calcs.concat(dossier).join('\n\n---\n\n');
 }
 
 module.exports = { courtLevel, isApproved, calcNotice, calcRedundancy, calcTimeLimit, calcArithmetic, runTool, makeClock, researchSources, provisionFromXml, entries, legId, cleanQuery, legislationPage, isGovUk, toolDefs, agentMessages };
