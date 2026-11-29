@@ -120,6 +120,30 @@ async function main(){
   d = await research([LOOKUPS[0]]);
   has(d, 'Legislation matching');
   hasNot(d, 'RESEARCH LIMITATIONS');
+
+  // lettered provisions: legislation.gov.uk needs a capital suffix and lower-case path words
+  let urls = [];
+  source = url => { urls.push(url); return reply(200, page(eff('words inserted', '<ukm:Section Ref="section-27I-1">s. 27I(1)</ukm:Section>'), [])); };
+  for(const [provision, path] of [['section 27I', 'section/27I'], ['Section 27i(2)(a)', 'section/27I'], ['section 98za', 'section/98ZA'],
+    ['regulation 15b', 'regulation/15B'], ['article 67A', 'article/67A'], ['schedule 12a', 'schedule/12A'], ['paragraph 80f', 'section/80F'], ['section 86', 'section/86']]){
+    urls = [];
+    const out = await run('read_legislation', { id: 'ukpga/1996/18', provision });
+    assert.strictEqual(urls[0], 'https://www.legislation.gov.uk/ukpga/1996/18/' + path + '/data.xml');
+    has(out, ', ' + path.replace('/', ' '));
+    // amendments are still matched without regard to case
+    assert.strictEqual(out.indexOf('UNAPPLIED AMENDMENTS') !== -1, path === 'section/27I', out);
+  }
+
+  // calculator results survive a full dossier, and come first
+  source = () => reply(200, page('', []).replace('long enough to be read.', 'long enough to be read. ' + 'x'.repeat(7000)));
+  const reads = [1, 2, 3, 4, 5, 6].map(n => ['read_legislation', { id: 'ukpga/1996/18', provision: 'section ' + n }]);
+  const notice = ['calc_notice', { start_date: '2020-01-01', notice_given_date: '2026-10-27' }];
+  d = await research(reads.concat([notice, notice]));
+  assert.ok(d.indexOf('RESEARCH CUT-OFF:') === 0, d.slice(0, 200));
+  assert.strictEqual(d.split('Statutory minimum notice: 6 week(s)').length, 2, 'calculation kept, once');
+  assert.ok(d.indexOf('CALCULATION') < d.indexOf('Test Act 1996, section 1'));
+  has(d, 'Test Act 1996, section 6');
+  has(d, '(s.211(1)).');                    // the calculator output is whole
 }
 
 main().then(() => console.log('all legislation tests passed'))
