@@ -1025,6 +1025,10 @@ function go(v, nav){
   var el = document.getElementById('nav-'+v);
   if(el){ el.classList.add('on'); el.setAttribute('aria-current', 'page'); }
   toggleNav(false);
+  // The document viewer lives inside #main and makes the sidebar and top bar inert.
+  // Close it before #main is replaced (Back button, background re-render), or they stay frozen.
+  var dm = document.getElementById('doc-modal');
+  if(dm && dm.style.display === 'flex') closeDocModal();
   var m = document.getElementById('main');
   if(v==='dash')     { m.innerHTML = vDash(); }
   else if(v==='draft')    { m.innerHTML = vDraft(); }
