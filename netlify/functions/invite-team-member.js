@@ -1,18 +1,9 @@
 const https = require('https');
 
 const SUPABASE_HOST = 'wyribnzwosqzfnhomhig.supabase.co';
-const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIs' +
-  'InR5cCI6IkpXVCJ9.eyJ' +
-  'pc3MiOiJzdXBhYmFzZSI' +
-  'sInJlZiI6Ind5cmlibnp' +
-  '3b3NxemZuaG9taGlnIiw' +
-  'icm9sZSI6ImFub24iLCJ' +
-  'pYXQiOjE3NzkxMzUyNTA' +
-  'sImV4cCI6MjA5NDcxMTI' +
-  '1MH0.obrpUEG6mRHdugL' +
-  'eznOrFcC6GalW7wJvgAz' +
-  'haBSneWo';
-const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_ANON = 'sb_publishable_zuG3iF7IbPhjoUa3qh1PhA_EKYxaHm1';
+const SERVICE_ROLE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+const IS_NEW_KEY = String(SERVICE_ROLE_KEY || '').startsWith('sb_');
 const DAILY_INVITE_CAP = 10;
 // Seats per team plan, including the inviter. Enterprise has no seat limit.
 // Pro: up to 5 users (4 invites). Firm: up to 10 users (9 invites).
@@ -92,7 +83,7 @@ exports.handler = async (event) => {
 
   const svcHeaders = {
     'apikey': SERVICE_ROLE_KEY,
-    'Authorization': 'Bearer ' + SERVICE_ROLE_KEY
+    ...(IS_NEW_KEY ? {} : { 'Authorization': 'Bearer ' + SERVICE_ROLE_KEY })
   };
 
   // Seats: only an active Pro, Firm or Enterprise plan can invite, up to the
@@ -150,7 +141,7 @@ exports.handler = async (event) => {
   const res = await request('POST', SUPABASE_HOST, '/auth/v1/invite', {
     'Content-Type': 'application/json',
     'apikey': SERVICE_ROLE_KEY,
-    'Authorization': 'Bearer ' + SERVICE_ROLE_KEY,
+    ...(IS_NEW_KEY ? {} : { 'Authorization': 'Bearer ' + SERVICE_ROLE_KEY }),
     'Content-Length': Buffer.byteLength(body)
   }, body);
 

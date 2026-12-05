@@ -3,7 +3,8 @@ const crypto = require('crypto');
 
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET;
 const SUPABASE_URL = 'https://wyribnzwosqzfnhomhig.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+// New-style secret key (sb_secret_...) preferred; legacy names still accepted during the switch.
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 // Verify Stripe webhook signature
 function verifyStripeSignature(payload, sigHeader, secret) {
@@ -35,7 +36,8 @@ function supabaseRequest(method, path, body) {
       method: method,
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+        // sb_secret_ keys are not JWTs: send them in apikey only. Legacy JWT keys need the Bearer header too.
+        ...(String(SUPABASE_SERVICE_KEY || '').startsWith('sb_') ? {} : { 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}` }),
         'apikey': SUPABASE_SERVICE_KEY,
         ...(data ? { 'Content-Length': Buffer.byteLength(data) } : {})
       }

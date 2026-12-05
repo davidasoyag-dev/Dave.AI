@@ -9,17 +9,7 @@ const MODEL = 'claude-sonnet-5-5';
 
 // ── Auth: only logged-in Dave.AI users may call this endpoint ──
 const SUPABASE_URL = 'https://wyribnzwosqzfnhomhig.supabase.co';
-const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIs' +
-  'InR5cCI6IkpXVCJ9.eyJ' +
-  'pc3MiOiJzdXBhYmFzZSI' +
-  'sInJlZiI6Ind5cmlibnp' +
-  '3b3NxemZuaG9taGlnIiw' +
-  'icm9sZSI6ImFub24iLCJ' +
-  'pYXQiOjE3NzkxMzUyNTA' +
-  'sImV4cCI6MjA5NDcxMTI' +
-  '1MH0.obrpUEG6mRHdugL' +
-  'eznOrFcC6GalW7wJvgAz' +
-  'haBSneWo';
+const SUPABASE_ANON = 'sb_publishable_zuG3iF7IbPhjoUa3qh1PhA_EKYxaHm1';
 // Returns the user, null (not signed in / token rejected), or
 // { transient: true } when Supabase Auth itself could not be reached (network
 // error, timeout, 429 or 5xx), so a short Auth outage doesn't log users out.
