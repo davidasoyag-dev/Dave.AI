@@ -2115,7 +2115,7 @@ function vDocChat(){
 }
 function dcTab(t,btn){ document.querySelectorAll('#dc-upload,#dc-paste').forEach(function(e){e.style.display='none';}); document.getElementById('dc-'+t).style.display=''; document.querySelectorAll('.tabs .tab').forEach(function(b){b.classList.remove('on');}); btn.classList.add('on'); }
 function dcDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) dcFile(e.dataTransfer.files[0]); }
-function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=(err && err.message===FILE_TYPE_MSG)?FILE_TYPE_MSG:'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
+function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
 function dcLoadPaste(){ var t=document.getElementById('dc-text'); var v=t?t.value.trim():''; if(!v){showNotice('Paste some text first.', 'alert', {id:'validate'});return;} dcDoc=v; dcName='Pasted document'; dcMsgs=[]; go('docchat'); }
 function dcReset(){ if(_dcBusy) return; dcDoc=''; dcName=''; dcMsgs=[]; go('docchat'); }
 function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyText(mdToPlain(dcMsgs['+idx+'].content),this)">Copy</button></div><div class="msg-a-body">'+mdToHtml(m.content)+'</div></div>'; }).join(''); el.scrollTop=el.scrollHeight; }
@@ -2294,6 +2294,69 @@ function loadScript(src){
 // Universal text extractor — handles TXT, PDF and Word (.docx). Returns a Promise<string>.
 // PDF / Word libraries are loaded on demand before reading.
 var FILE_TYPE_MSG = 'Dave.AI can read PDF, .docx and .txt. Open the file in Word and use Save As .docx, then upload it again.';
+var TRACKED_MSG = 'This Word file contains tracked changes. In Word, accept or reject all changes (Review > Accept/Reject > All Changes), save, and upload it again.';
+var HIDDEN_MSG = 'This Word file contains hidden or tiny text that you cannot see on the page but that would still be sent to the AI. Remove it (hidden text: File > Info > Check for Issues > Inspect Document > Hidden Text), or paste the visible text instead.';
+var KNOWN_FILE_MSGS = [FILE_TYPE_MSG, TRACKED_MSG, HIDDEN_MSG];
+// User-facing message for a file-reading error, or null if it is not one of ours (callers then show their generic text).
+function fileErrMsg(err){ return (err && KNOWN_FILE_MSGS.indexOf(err.message) !== -1) ? err.message : null; }
+
+// Reads the main document part of a .docx (the part mammoth reads, via _rels/.rels) using only browser built-ins
+// (DecompressionStream 'deflate-raw'). Resolves the XML text, or null when it can't (old browser, zip64, odd zip):
+// callers must then carry on as before. Never used to produce the text sent to the AI; mammoth still does that.
+function docxMainXml(buf){
+  if(typeof DecompressionStream === 'undefined' || typeof TextDecoder === 'undefined' || typeof Response === 'undefined' || typeof Blob === 'undefined') return Promise.resolve(null);
+  var u8 = new Uint8Array(buf), dv = new DataView(buf), i, eocd = -1, entries = {}, dec = new TextDecoder();
+  for(i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--){ if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; } }
+  if(eocd < 0) return Promise.resolve(null);
+  var count = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true);
+  if(count === 0xFFFF || p === 0xFFFFFFFF) return Promise.resolve(null); // zip64: not handled
+  for(i = 0; i < count; i++){
+    if(p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) return Promise.resolve(null);
+    var nl = dv.getUint16(p + 28, true);
+    entries[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { method: dv.getUint16(p + 10, true), size: dv.getUint32(p + 20, true), off: dv.getUint32(p + 42, true) };
+    p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  function read(name){
+    var en = entries[name];
+    if(!en || en.off + 30 > u8.length || dv.getUint32(en.off, true) !== 0x04034b50) return Promise.resolve(null);
+    var start = en.off + 30 + dv.getUint16(en.off + 26, true) + dv.getUint16(en.off + 28, true);
+    if(start + en.size > u8.length) return Promise.resolve(null);
+    var data = u8.subarray(start, start + en.size);
+    if(en.method === 0) return Promise.resolve(dec.decode(data));
+    if(en.method !== 8) return Promise.resolve(null);
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }
+  return read('_rels/.rels').then(function(rels){
+    var path = 'word/document.xml', tags = (rels || '').match(/<Relationship\b[^>]*>/g) || [], j, t;
+    for(j = 0; j < tags.length; j++){
+      if(/\bType="[^"]*\/officeDocument"/.test(tags[j]) && (t = /\bTarget="([^"]+)"/.exec(tags[j]))){ path = t[1].replace(/^\//, ''); break; }
+    }
+    return read(path);
+  });
+}
+// True if a run (not just a paragraph mark) is formatted Hidden (w:vanish) or below 2pt (w:sz 1-3 half-points) and holds visible characters.
+function docxHasHiddenText(x){
+  x = x.replace(/<w:pPr\b[^>]*\/>/g, '').replace(/<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/g, '') // paragraph-mark formatting: hides no text
+       .replace(/<w:rPrChange\b[^>]*\/>/g, '').replace(/<w:rPrChange\b[^>]*>[\s\S]*?<\/w:rPrChange>/g, '') // old formatting of a tracked format change
+       .replace(/<w:r(?:\s[^>]*)?\/>/g, '');
+  var re = /<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g, m, rp;
+  while((m = re.exec(x))){
+    rp = /^\s*<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/.exec(m[1]);
+    if(!rp) continue;
+    var hidden = /<w:vanish\b(?![^>]*w:val="(0|false|off)")/.test(rp[1]) || /<w:sz\s+w:val="[1-3]"/.test(rp[1]);
+    if(hidden && /<w:t(?:\s[^>]*)?>[^<]*[^<\s]/.test(m[1])) return true;
+  }
+  return false;
+}
+// Resolves TRACKED_MSG / HIDDEN_MSG when the .docx must be fixed first, otherwise null. Never rejects:
+// if the scan itself fails, it resolves null so the file is read exactly as before.
+function docxCheck(buf){
+  return Promise.resolve().then(function(){ return docxMainXml(buf); }).then(function(x){
+    if(!x) return null;
+    if(/<w:(ins|del|moveFrom|moveTo)[\s>\/]/.test(x)) return TRACKED_MSG;
+    return docxHasHiddenText(x) ? HIDDEN_MSG : null;
+  }).catch(function(){ return null; });
+}
 function extractFileText(file){
   var name = (file.name||'').toLowerCase();
   if(!/\.(txt|pdf|docx)$/.test(name)) return Promise.reject(new Error(FILE_TYPE_MSG));
@@ -2331,8 +2394,16 @@ function readFileText(file){
         var fr2 = new FileReader();
         fr2.onload = function(e){
           if(!window.mammoth){ reject(new Error('Word reader not loaded')); return; }
-          mammoth.extractRawText({ arrayBuffer: e.target.result })
-            .then(function(res){ resolve(res.value); }).catch(reject);
+          var buf = e.target.result;
+          docxCheck(buf).then(function(msg){
+            if(msg){ reject(new Error(msg)); return; }
+            return mammoth.extractRawText({ arrayBuffer: buf }).then(function(res){
+              // mammoth drops text inside tracked moves (w:moveFrom / w:moveTo) with only a warning: refuse instead
+              var moved = (res.messages || []).some(function(m){ return /w:move(From|To)\b/.test(String(m && m.message)); });
+              if(moved){ reject(new Error(TRACKED_MSG)); return; }
+              resolve(res.value);
+            });
+          }).catch(reject);
         };
         fr2.onerror = reject;
         fr2.readAsArrayBuffer(file);
@@ -2365,7 +2436,7 @@ function rvLoad(f){
     }
   }).catch(function(err){
     rvFileText = '';
-    if(fn){ fn.textContent = (err && err.message === FILE_TYPE_MSG) ? FILE_TYPE_MSG : 'Could not read ' + f.name + '. Try a TXT, PDF or .docx file, or paste the text instead.'; }
+    if(fn){ fn.textContent = fileErrMsg(err) || 'Could not read ' + f.name + '. Try a TXT, PDF or .docx file, or paste the text instead.'; }
   });
 }
 // Plain-text version of a review (result screen Copy/Download and the History viewer)
