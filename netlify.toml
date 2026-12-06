@@ -2,11 +2,39 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-[functions."ai-proxy"]
-  timeout = 30
+# No per-function `timeout` here: Netlify's file-based config has no such key, and its
+# function limit is 60s for both buffered and streaming functions (not configurable).
+# ai-stream stops itself at 55s; ai-proxy gives up at 27s.
 
-[functions."ai-stream"]
-  timeout = 30
+# ── Keep server code, SQL, scripts and tests private (F-20261128-23) ──
+# These folders sit in the publish root, so Netlify would otherwise serve them as files.
+# Functions are reached at /.netlify/functions/*, which these rules don't touch.
+[[redirects]]
+  from = "/netlify/*"
+  to = "/not-found"
+  status = 404
+  force = true
 
-[functions."stripe-webhook"]
-  timeout = 30
+[[redirects]]
+  from = "/supabase/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/scripts/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/tests/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/email-templates/*"
+  to = "/not-found"
+  status = 404
+  force = true

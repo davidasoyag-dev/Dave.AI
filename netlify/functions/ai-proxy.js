@@ -293,7 +293,7 @@ async function refundAiAction(token, requestId, usage) {
       'Content-Type': 'application/json'
     }, JSON.stringify({ p_request_id: requestId, p_refund_token: usage.refund_token }), 1500);
     // Short timeout: after the 27s Anthropic timeout we must still answer
-    // before Netlify's ~30s limit
+    // quickly (Netlify's function limit is 60s; the browser gives up at 29s)
   } catch (e) {
     // ignore: the refund is best-effort
   }
@@ -348,7 +348,7 @@ function callAnthropic(body) {
       res.on('end', () => resolve({ statusCode: res.statusCode, body: data, retryAfter: res.headers['retry-after'] }));
     });
     req.on('error', () => resolve({ statusCode: 502, body: JSON.stringify({ error: 'Could not reach the AI service. Please try again.' }), local: true }));
-    // Give up before Netlify's ~30s limit so the browser gets a clean JSON error
+    // Give up at 27s, before the browser's 29s abort, so it gets a clean JSON error
     req.setTimeout(27000, () => {
       req.destroy();
       resolve({ statusCode: 504, body: JSON.stringify({ error: 'The AI service took too long to respond. Please try again.' }), local: true });
