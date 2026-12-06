@@ -413,6 +413,9 @@ textarea.chat-inp{resize:none;line-height:1.45;max-height:200px;overflow-y:auto;
 /* Confidentiality notice (added for F-20261103-4) */
 .conf-note{font-size:12px;line-height:1.5;color:var(--muted);background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:12px;}
 .conf-note a{color:var(--blue2);text-decoration:underline;}
+/* F-20261206-7: on phones the Draft output comes right after the form, tips last. F-20261206-20: screen-reader-only text */
+@media screen and (max-width:768px){.draft-grid>.draft-left{display:contents;}.draft-grid .draft-tips{order:3;}}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
 
 /* ── Responsive ── */
 @media(max-width:1024px){
@@ -618,7 +621,7 @@ var STRIPE = {
   firm:    'https://buy.stripe.com/test_8x27sLaKhfCNbBk2du8bS02'
 };
 
-// Short neutral notice shown above the Draft, Review and Ask a Doc inputs (no legal claims)
+// Short neutral notice shown above the Draft, Refine, Review, Ask a Doc, Research, Compare and Quick Tools inputs (no legal claims)
 function confNoticeHtml(){
   return '<div class="conf-note">Don\'t include client names or privileged material unless your firm has approved Dave.AI. <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></div>';
 }
@@ -1920,20 +1923,20 @@ function vDraft(){
   }
   return '<div class="view">' +
     '<div class="view-head"><div><div class="view-title">Draft</div><div class="view-sub">Select a document type, describe your requirements, and receive a first draft under English law (or the law you specify).</div></div></div>' +
-    '<div class="grid2">' +
-      '<div class="no-print">' +
+    '<div class="grid2 draft-grid">' +
+      '<div class="no-print draft-left">' +
         '<div class="card" style="margin-bottom:14px">' +
           confNoticeHtml() +
           '<div class="field"><label for="dt">Document type</label><select class="inp" id="dt" onchange="draftForm.type=this.value">'+DRAFT_TYPES.map(function(t){ return '<option'+(t===draftForm.type?' selected':'')+'>'+escHtml(t)+'</option>'; }).join('')+'</select></div>' +
-          '<div class="field"><label for="dp">Requirements</label><textarea class="inp" id="dp" rows="6" oninput="draftForm.prompt=this.value" placeholder="e.g. Mutual NDA between Acme Ltd and Beta Co. 24 month term. English law. Include non-solicitation clause…">'+escHtml(draftForm.prompt)+'</textarea></div>' +
+          '<div class="field"><label for="dp">Requirements</label><textarea class="inp" id="dp" rows="6" oninput="draftForm.prompt=this.value" placeholder="e.g. Mutual NDA between [Party A Ltd] and [Party B Ltd]. 24 month term. English law. Include non-solicitation clause…">'+escHtml(draftForm.prompt)+'</textarea></div>' +
           '<div style="display:flex;gap:10px"><button class="btn btn-p" onclick="doDraft()" id="dbtn" style="white-space:nowrap"'+(_dBusy?' disabled':'')+'>'+(_dBusy?'Generating…':'Generate document')+'</button><button class="btn btn-g" onclick="document.getElementById(\'dp\').value=\'\';draftForm.prompt=\'\'">Clear</button><button class="btn btn-g" onclick="draftExample()">Try an example</button></div>' +
         '</div>' +
-        '<div class="card" style="background:rgba(79,114,196,.04);border-color:rgba(79,114,196,.12)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:10px;letter-spacing:.04em">Drafting tips</div><ul style="list-style:none;font-size:11px;color:var(--muted);line-height:1.9;padding:0"><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Include both party names and company numbers</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Specify the governing law (default: English law)</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Mention key terms: duration, payment, termination</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Add any special clauses you need</li></ul></div>' +
+        '<div class="card draft-tips" style="background:rgba(79,114,196,.04);border-color:rgba(79,114,196,.12)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:10px;letter-spacing:.04em">Drafting tips</div><ul style="list-style:none;font-size:11px;color:var(--muted);line-height:1.9;padding:0"><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Use placeholders for parties, e.g. [Client Ltd] (company no. [●]), unless your firm has approved Dave.AI</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Specify the governing law (default: English law)</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Mention key terms: duration, payment, termination</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Add any special clauses you need</li></ul></div>' +
       '</div>' +
       '<div>' +
         '<div style="position:relative"><div class="ai-out" id="dout" aria-live="polite" style="min-height:360px">'+draftOutHtml()+'</div><div style="position:absolute;top:10px;right:10px"><button class="btn btn-g" style="font-size:11px;padding:6px 11px" onclick="if(window._lastDraftText){copyText(mdToPlain(window._lastDraftText),this);}else{showNotice(\'Generate a draft first.\', \'alert\', {id:\'validate\'});}">Copy</button></div></div>' +
         '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-g" style="font-size:11px" onclick="saveDoc()" id="dbtn-save"'+(saveLbl==='Save to History'?'':' disabled')+'>'+saveLbl+'</button><button class="btn btn-g" style="font-size:11px" onclick="dlDoc()">Download .txt</button><button class="btn btn-g" style="font-size:11px" onclick="dlDocWord()">Download .doc (Word)</button></div>' +
-        '<div id="draft-refine" style="display:'+(hasDraft&&!_dBusy?'block':'none')+';margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:8px;letter-spacing:.04em">Refine this draft</div><div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dref" rows="2" aria-label="Refine this draft" placeholder="e.g. add a 6-month non-compete · make clause 4 stronger · shorten it" oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doRefineDraft();}"></textarea><button class="btn btn-p" onclick="doRefineDraft()" id="drefbtn" style="white-space:nowrap">Refine</button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>' +
+        '<div id="draft-refine" style="display:'+(hasDraft&&!_dBusy?'block':'none')+';margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:8px;letter-spacing:.04em">Refine this draft</div>'+confNoticeHtml()+'<div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dref" rows="2" aria-label="Refine this draft" placeholder="e.g. add a 6-month non-compete · make clause 4 stronger · shorten it" oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doRefineDraft();}"></textarea><button class="btn btn-p" onclick="doRefineDraft()" id="drefbtn" style="white-space:nowrap">Refine</button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -1953,6 +1956,7 @@ async function doDraft(){
   var sb0=document.getElementById('dbtn-save'); if(sb0){ sb0.disabled=true; sb0.textContent='Save to History'; }
   var out = document.getElementById('dout');
   out.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+  scrollToResult('dout');
   var sys = null; // system prompt is set by the server (feature 'draft')
   var usr = 'Draft a '+type+' for: '+prompt;
   try{
@@ -2014,7 +2018,21 @@ async function saveDoc(){
 function draftExample(){
   var t=document.getElementById('dt'), p=document.getElementById('dp');
   if(t){ t.value='Mutual NDA'; draftForm.type=t.value; }
-  if(p){ p.value='Mutual NDA between Acme Software Ltd (company no. 01234567) and Beta Consulting Ltd (company no. 07654321) for discussions about a possible joint venture. 24 month term. English law. Include a non-solicitation clause.'; draftForm.prompt=p.value; p.focus(); }
+  if(p){ p.value='Mutual NDA between [Party A Ltd] and [Party B Ltd] for discussions about a possible joint venture. 24 month term. English law. Include a non-solicitation clause.'; draftForm.prompt=p.value; p.focus(); }
+}
+// F-20261206-7: on phones the result sits below the form, so bring it into view when a request starts
+function scrollToResult(id){
+  if(!window.matchMedia || !matchMedia('(max-width:768px)').matches) return;
+  var o=document.getElementById(id); if(!o) return;
+  var calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  o.scrollIntoView({behavior:calm?'auto':'smooth',block:'start'});
+}
+// F-20261206-20: one screen-reader announcement (no visible toast) via the existing status region
+function announceStatus(msg){
+  var region=document.getElementById('notice-status'); if(!region || !msg) return;
+  var s=document.createElement('span'); s.className='sr-only'; s.textContent=msg;
+  region.appendChild(s);
+  setTimeout(function(){ if(s.parentNode) s.remove(); }, 5000);
 }
 // File name for a draft download, e.g. "Mutual_NDA_14-10-2026"
 function draftFileName(){
@@ -2098,7 +2116,7 @@ function vDocChat(){
     '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px"><div><div class="view-title">Ask a Doc</div><div class="view-sub">Upload or paste a contract, then ask questions about it in plain English.</div></div>'+(loaded?'<button class="btn btn-g" style="white-space:nowrap" onclick="dcReset()">New document</button>':'')+'</div>' +
     (loaded
       ? '<div style="flex-shrink:0;background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px"><svg width="14" height="14" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><strong style="color:var(--text)">'+escHtml(dcName||'Document')+'</strong> · '+dcDoc.length.toLocaleString()+' characters loaded</div>' +
-        '<div class="chat-msgs" id="dcmsgs" aria-live="polite" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>' +
+        '<div class="chat-msgs" id="dcmsgs" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>' +
         '<div style="flex-shrink:0;padding-top:12px;border-top:1px solid var(--border);margin-top:10px"><div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dci" rows="2" aria-label="Ask about this document" placeholder="'+(_dcBusy?'Working on your question…':'Ask about this document… e.g. what is the notice period?')+'"'+(_dcBusy?' disabled':'')+' oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doDocChat();}"></textarea>'+micBtn('dci','dc-mic')+'<button class="btn btn-p" onclick="doDocChat()" id="dcbtn" aria-label="Send question"'+(_dcBusy?' disabled':'')+'><svg aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>'
       : '<div class="card">' + confNoticeHtml() + '<div class="tabs"><button class="tab on" onclick="dcTab(\'upload\',this)">Upload file</button><button class="tab" onclick="dcTab(\'paste\',this)">Paste text</button></div>' +
         '<div id="dc-upload"><div class="upload-zone" role="button" tabindex="0" aria-label="Upload a document (PDF, DOCX or TXT)" onkeydown="uzKey(event,\'dc-file\')" onclick="document.getElementById(\'dc-file\').click()" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="dcDrop(event)"><div class="upload-icon"><svg width="22" height="22" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div><div style="font-size:13px;font-weight:500;margin-bottom:4px">Drop a document here</div><div style="font-size:11px;color:var(--muted)">or click to browse · PDF, DOCX, TXT</div><input type="file" id="dc-file" style="display:none" accept=".txt,.pdf,.docx" onchange="if(this.files[0])dcFile(this.files[0])"/></div><div id="dc-fname" style="display:none;margin-top:10px;padding:9px 12px;background:var(--card2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--blue2)"></div></div>' +
@@ -2112,7 +2130,7 @@ function dcDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) dcFile(e.dat
 function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
 function dcLoadPaste(){ var t=document.getElementById('dc-text'); var v=t?t.value.trim():''; if(!v){showNotice('Paste some text first.', 'alert', {id:'validate'});return;} dcDoc=v; dcName='Pasted document'; dcMsgs=[]; go('docchat'); }
 function dcReset(){ if(_dcBusy) return; dcDoc=''; dcName=''; dcMsgs=[]; go('docchat'); }
-function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyText(mdToPlain(dcMsgs['+idx+'].content),this)">Copy</button></div><div class="msg-a-body">'+mdToHtml(m.content)+'</div></div>'; }).join(''); el.scrollTop=el.scrollHeight; }
+function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyText(mdToPlain(dcMsgs['+idx+'].content),this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div></div>'; }).join(''); el.scrollTop=el.scrollHeight; }
 // One Ask a Doc question at a time (a second Enter would send a parallel paid request)
 var _dcBusy=false;
 async function doDocChat(){
@@ -2122,7 +2140,7 @@ async function doDocChat(){
   _dcBusy=true;
   try{
   inp.value=''; dcMsgs.push({role:'user',content:q}); go('docchat');
-  var el=document.getElementById('dcmsgs'); if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI</div><div class="msg-a-body" id="dc-streaming"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  var el=document.getElementById('dcmsgs'); if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI</div><div class="msg-a-body" id="dc-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
   var sys=null; // system prompt is set by the server (feature 'docchat')
   var dcLim=150000, dcTrunc=dcDoc.length>dcLim;
   // The document block must stay byte-identical between questions so the server can cache it
@@ -2154,9 +2172,14 @@ async function doDocChat(){
     dcMsgs.push({role:'assistant',content:a,ok:dcOk,error:!dcOk});
     if(dcTrunc && dcOk) dcMsgs[dcMsgs.length-1].content+='\n\nNote: this document is longer than '+dcLim.toLocaleString()+' characters, so only the first '+dcLim.toLocaleString()+' characters were read.';
   }catch(e){ dcMsgs.push({role:'assistant',content:'Error: '+e.message,error:true}); }
-  } finally { _dcBusy=false; }
+  } finally {
+    _dcBusy=false;
+    var dcT=document.getElementById('dc-streaming'); if(dcT) dcT.setAttribute('aria-busy','false');
+  }
   // Only re-render if the user is still on Ask a Doc; the answer stays in dcMsgs for when they return
   if(currentView==='docchat') go('docchat');
+  var dcLast=dcMsgs[dcMsgs.length-1];
+  announceStatus(dcLast && dcLast.role==='assistant' && !dcLast.error ? 'Ask a Doc answer ready' : 'Ask a Doc answer could not be completed');
 }
 
 // ══════════════════════════════════════════════
@@ -2166,6 +2189,7 @@ var cmpOut='';
 function vCompare(){
   return '<div class="view">' +
     '<div class="view-head"><div><div class="view-title">Compare</div><div class="view-sub">Paste two versions of a contract. Dave.AI highlights what changed and who each change favours.</div></div></div>' +
+    confNoticeHtml() +
     '<div class="grid2">' +
       '<div class="card"><div class="field" style="margin-bottom:0"><label for="cmpA">Version A — e.g. original / their draft</label><textarea class="inp" id="cmpA" aria-label="Version A" rows="12" placeholder="Paste the first version…"></textarea></div></div>' +
       '<div class="card"><div class="field" style="margin-bottom:0"><label for="cmpB">Version B — e.g. revised / your draft</label><textarea class="inp" id="cmpB" aria-label="Version B" rows="12" placeholder="Paste the second version…"></textarea></div></div>' +
@@ -2181,6 +2205,7 @@ async function doCompare(){
   if(!checkUsageLimit('compare')) return;
   var btn=document.getElementById('cmpbtn'); if(btn){btn.disabled=true;btn.textContent='Comparing…';}
   var res=document.getElementById('cmp-res'); res.innerHTML='<div class="card"><div class="typing" style="justify-content:center;padding:40px 0"><span></span><span></span><span></span></div></div>';
+  scrollToResult('cmp-res');
   var sys=null; // system prompt is set by the server (feature 'compare')
   var cmpLim=70000, cmpTrunc=a.length>cmpLim||b.length>cmpLim;
   var cmpClean=function(x){ return stripTag(x.slice(0,cmpLim),'version_[ab]'); };
@@ -2203,6 +2228,7 @@ async function doCompare(){
 function vTools(){
   return '<div class="view">' +
     '<div class="view-head"><div><div class="view-title">Quick Tools</div><div class="view-sub">Fast helpers for everyday legal writing.</div></div></div>' +
+    confNoticeHtml() +
     '<div class="grid2">' +
       '<div class="card"><div style="font-size:13px;font-weight:600;margin-bottom:4px">Explain in plain English</div><div style="font-size:12px;color:var(--muted);margin-bottom:12px">Paste a clause or legal wording and get a clear, plain-English explanation.</div><textarea class="inp" id="expIn" aria-label="Clause or legal wording to explain" rows="6" placeholder="Paste a clause or piece of legalese…"></textarea><button class="btn btn-p" style="margin-top:10px" onclick="doExplain()" id="expbtn">Explain it</button><div id="expOut" aria-live="polite" style="margin-top:14px"></div></div>' +
       '<div class="card"><div style="font-size:13px;font-weight:600;margin-bottom:4px">Make it formal</div><div style="font-size:12px;color:var(--muted);margin-bottom:12px">Turn plain notes into professional, legally-worded text.</div><textarea class="inp" id="fmlIn" aria-label="Notes to turn into formal wording" rows="6" placeholder="e.g. they must give 3 months notice and cannot work for competitors for 6 months…"></textarea><button class="btn btn-p" style="margin-top:10px" onclick="doFormalise()" id="fmlbtn">Formalise it</button><div id="fmlOut" aria-live="polite" style="margin-top:14px"></div></div>' +
@@ -2215,6 +2241,7 @@ async function doQuick(inId,outId,btnId,toolId){
   if(!checkUsageLimit('tools')) return;
   var btn=document.getElementById(btnId); var o=btn?btn.textContent:''; if(btn){btn.disabled=true;btn.textContent='Working…';}
   var out=document.getElementById(outId); out.innerHTML='<div class="typing"><span></span><span></span><span></span></div>';
+  scrollToResult(outId);
   try{
     var wrap=function(html){ return '<div class="msg-a-body" style="background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px">'+html+'</div>'; };
     var aiAct=aiAction('tools', toolId);
@@ -2543,6 +2570,7 @@ async function doReview(){
   var rvSteps=['Reading the document…','Identifying key clauses…','Checking liability and indemnities…','Reviewing payment and termination terms…','Assessing governing law and jurisdiction…','Flagging potential risks…','Listing key dates and deadlines…','Preparing recommendations…'];
   var rvi=0;
   document.getElementById('rv-res').innerHTML=rvBusyHtml(rvSteps[0]);
+  scrollToResult('rv-res');
   var rvTimer=setInterval(function(){ rvi=(rvi+1)%rvSteps.length; var el=document.getElementById('rv-status'); if(el){ el.style.opacity='0'; setTimeout(function(){ if(el){ el.textContent=rvSteps[rvi]; el.style.opacity='1'; } },220); } },1900);
   var rvSys=null; // system prompt is set by the server (feature 'review')
   var rvLim=150000, rvTrunc=text.length>rvLim;
@@ -2604,9 +2632,9 @@ function vResearch(){
     '<details class="rs-mob-hist"><summary>Past questions</summary><button class="btn btn-g" style="font-size:11px;margin-bottom:8px" onclick="if(!_rBusy){chatMsgs=[];go(\'research\');}">+ New session</button>'+renderResearchHistory()+'</details>' +
     (chatMsgs.length===0
       ? '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="width:52px;height:52px;background:rgba(79,114,196,.12);border:1px solid var(--border2);border-radius:16px;display:flex;align-items:center;justify-content:center;margin-bottom:16px"><svg width="22" height="22" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div style="font-size:15px;font-weight:600;margin-bottom:6px">What would you like to research?</div><div style="font-size:12px;color:var(--muted);margin-bottom:24px">Cited answers from UK statutes and case law</div><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:520px">'+sugg.map(function(s){return '<button type="button" class="rs-chip" data-q="'+escHtml(s)+'" onclick="rSuggest(this.getAttribute(\'data-q\'))">'+escHtml(s)+'</button>';}).join('')+'</div></div>'
-      : '<div class="chat-msgs" id="cmsgs" aria-live="polite" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>'
+      : '<div class="chat-msgs" id="cmsgs" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>'
     ) +
-    '<div style="flex-shrink:0;padding-top:14px;border-top:1px solid var(--border);margin-top:14px"><div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="ri" rows="2" aria-label="Ask a UK law question" placeholder="'+(_rBusy?'Working on your question…':'Ask a UK law question…')+'"'+(_rBusy?' disabled':'')+' oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doR();}"></textarea>'+micBtn('ri','r-mic')+'<button class="btn btn-p" onclick="doR()" id="rbtn" aria-label="Send question"'+(_rBusy?' disabled':'')+'><svg aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div><label style="display:flex;align-items:flex-start;gap:7px;font-size:11px;color:var(--muted);margin-top:10px;cursor:pointer"><input type="checkbox" id="r-news" style="margin-top:2px"'+(_rNews?' checked':'')+' onchange="_rNews=this.checked"/><span>Also check recent gov.uk pages (Brave Search). Only a few generic search terms are sent, never your question or client details. Sources are only UK legislation, National Archives case law and gov.uk.</span></label><div style="font-size:10px;color:var(--dim);margin-top:8px;text-align:center">Citations are AI-generated, so check each one before relying on it · Always verify with a qualified solicitor</div></div>' +
+    '<div style="flex-shrink:0;padding-top:14px;border-top:1px solid var(--border);margin-top:14px">'+confNoticeHtml()+'<div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="ri" rows="2" aria-label="Ask a UK law question" placeholder="'+(_rBusy?'Working on your question…':'Ask a UK law question…')+'"'+(_rBusy?' disabled':'')+' oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doR();}"></textarea>'+micBtn('ri','r-mic')+'<button class="btn btn-p" onclick="doR()" id="rbtn" aria-label="Send question"'+(_rBusy?' disabled':'')+'><svg aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div><label style="display:flex;align-items:flex-start;gap:7px;font-size:11px;color:var(--muted);margin-top:10px;cursor:pointer"><input type="checkbox" id="r-news" style="margin-top:2px"'+(_rNews?' checked':'')+' onchange="_rNews=this.checked"/><span>Also check recent gov.uk pages (Brave Search). Only a few generic search terms are sent, never your question or client details. Sources are only UK legislation, National Archives case law and gov.uk.</span></label><div style="font-size:10px;color:var(--dim);margin-top:8px;text-align:center">Citations are AI-generated, so check each one before relying on it · Always verify with a qualified solicitor</div></div>' +
     '</div>' +
   '</div>';
 }
@@ -2614,7 +2642,7 @@ function renderChat(){
   var el=document.getElementById('cmsgs'); if(!el)return;
   el.innerHTML=chatMsgs.map(function(m,idx){
     if(m.role==='user') return '<div class="msg-u">'+escHtml(m.content)+'</div>';
-    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body">'+mdToHtml(rClean(m.content), true)+'</div>'+buildFollowups(m.followups)+'</div>';
+    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(rClean(m.content), true)+'</div>'+buildFollowups(m.followups)+'</div>';
   }).join('');
   el.scrollTop=el.scrollHeight;
 }
@@ -2704,7 +2732,7 @@ async function doR(){
   inp.value=''; chatMsgs.push({role:'user',content:q});
   go('research');
   var el=document.getElementById('cmsgs');
-  if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI Legal Research</div><div class="msg-a-body" id="r-streaming"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI Legal Research</div><div class="msg-a-body" id="r-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
   var rSys=null; // system prompt is set by the server (feature 'research')
   function stripFollowups(s){ return (s||'').replace(/\n*FOLLOWUPS:[\s\S]*$/i,'').trim(); }
   // Recent conversation (last 6 entries before this question), alternating user/assistant, ~20k chars max
@@ -2742,9 +2770,14 @@ async function doR(){
       chatMsgs.push({role:'assistant',content:aiErrText(a),error:true});
     }
   }catch(e){chatMsgs.push({role:'assistant',content:'Error: '+e.message,error:true});}
-  } finally { _rBusy=false; }
+  } finally {
+    _rBusy=false;
+    var rT=document.getElementById('r-streaming'); if(rT) rT.setAttribute('aria-busy','false');
+  }
   // Only re-render if the user is still on Research; the answer stays in chatMsgs for when they return
   if(currentView==='research') go('research');
+  var rLast=chatMsgs[chatMsgs.length-1];
+  announceStatus(rLast && rLast.role==='assistant' && !rLast.error ? 'Research answer ready' : 'Research answer could not be completed');
 }
 
 // ══════════════════════════════════════════════
