@@ -47,15 +47,32 @@ const CASE_PATH = /^(tna\.[a-z0-9]{6,12}|[a-z]{2,6}(\/[a-z]{1,8}){0,2}\/\d{4}\/\
 
 function makeClock(totalMs){
   const end = Date.now() + totalMs;
-  return { left: (c) => Math.max(500, Math.min(c || totalMs, end - Date.now())), over: () => Date.now() >= end - 500 };
+  return { left: (c) => Math.max(500, Math.min(c || totalMs, end - Date.now())), over: () => Date.now() >= end - 500,
+    remaining: () => end - Date.now() };
 }
 
+// status: the HTTP code, -1 = our own research time limit ran out, 0 = network error.
+// Failures are logged (host and path only, never the user's question) so the real cause can be traced.
 async function getText(url, accept, timeoutMs){
+  const t0 = Date.now();
   try {
     const r = await fetch(url, { headers: { 'Accept': accept, 'User-Agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
-    if(!r.ok) return { status: r.status, text: '' };
+    if(!r.ok){ logFetch(url, r.status, t0); return { status: r.status, text: '' }; }
     return { status: r.status, text: await r.text() };
-  } catch(e){ return { status: 0, text: '' }; }
+  } catch(e){
+    const status = (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) ? -1 : 0;
+    logFetch(url, status, t0);
+    return { status, text: '' };
+  }
+}
+function logFetch(url, status, t0){
+  try { const u = new URL(url); console.warn('[research] fetch failed', u.host + u.pathname, 'status', status, 'ms', Date.now() - t0); } catch(e){}
+}
+// Why a lookup failed, in words the model can repeat honestly
+function whyFailed(r, source){
+  if(r.status === -1) return source + ' did not answer within the research time limit; the source itself may be fine';
+  if(r.status > 0) return source + ' returned error ' + r.status;
+  return source + ' could not be reached';
 }
 
 // A real feed with no entries means "no matches"; anything else means the source did not answer
@@ -137,7 +154,7 @@ async function tContents(a, clock){
   const id = String(a.id || '').trim();
   if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18.';
   const r = await getText(LEG + '/' + id + '/contents/data.xml', 'application/xml', clock.left(5000));
-  if(!r.text) return r.status === 404 ? 'Could not find a contents page for ' + id + ' (check the id with search_legislation).' : 'Could not load the contents page for ' + id + ' (legislation.gov.uk unavailable).';
+  if(!r.text) return r.status === 404 ? 'Could not find a contents page for ' + id + ' (check the id with search_legislation).' : 'Could not load the contents page for ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + ').';
   const title = decode((r.text.match(/<ContentsTitle>([\s\S]*?)<\/ContentsTitle>/) || [])[1]);
   const filter = cleanQuery(a.filter).toLowerCase().split(' ').filter(w => w.length > 2);
   const items = []; let part = '', pblock = '';
@@ -212,6 +229,26 @@ function unappliedEffects(xml, ref, parents){
   return out.sort((x, y) => x.date.localeCompare(y.date)).map(x => x.text);
 }
 
+// When this version of one provision came into force. dct:valid belongs to the whole Act's
+// data (it changes whenever any part is updated), so it must not be shown as the provision's date.
+// The provision's own version date is RestrictStartDate on its element (id="section-62") or on
+// the P1group that wraps it. Returns '' if neither is there.
+function provisionStart(body, ref){
+  if(!ref) return '';
+  const m = new RegExp('\\sid="' + String(ref).replace(/[^A-Za-z0-9-]/g, '') + '"', 'i').exec(body);
+  if(!m) return '';
+  const tagStart = body.lastIndexOf('<', m.index);
+  const tag = body.slice(tagStart, body.indexOf('>', m.index) + 1);
+  const own = tag.match(/RestrictStartDate="(\d{4}-\d{2}-\d{2})"/);
+  if(own) return own[1];
+  const before = body.slice(0, tagStart);
+  const g = before.lastIndexOf('<P1group');
+  if(g === -1 || before.indexOf('</P1group>', g) !== -1) return '';
+  const gTag = before.slice(g, before.indexOf('>', g) + 1);
+  const d = gTag.match(/RestrictStartDate="(\d{4}-\d{2}-\d{2})"/);
+  return d ? d[1] : '';
+}
+
 // Pull the readable text and status out of a provision's CLML XML
 function provisionFromXml(xml, maxChars, ref){
   const meta = {
@@ -234,7 +271,7 @@ function provisionFromXml(xml, maxChars, ref){
   const text = decode(spaced.replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' '));
   if(text.length < 20) return null;
   const parents = (head.match(/\sid="(part|schedule)-[^"]*"/g) || []).map(x => x.slice(5, -1).toLowerCase());
-  return { text: cap(text, maxChars), prospective, extent, valid: meta.valid, title: meta.title, pending: unappliedEffects(xml, ref, parents) };
+  return { text: cap(text, maxChars), prospective, extent, valid: meta.valid, since: provisionStart(body, ref), title: meta.title, pending: unappliedEffects(xml, ref, parents) };
 }
 
 async function tReadLegislation(a, clock){
@@ -245,12 +282,15 @@ async function tReadLegislation(a, clock){
   const kind = p[1] === 'paragraph' ? 'section' : p[1];
   // legislation.gov.uk paths are case-sensitive: "section/27I" exists, "section/27i" is a 404
   const num = p[2].toUpperCase();
+  if(clock.remaining() < 1500) return 'Skipped: the research time limit was reached before ' + kind + ' ' + num + ' of ' + id + ' could be read. Its wording was not checked.';
   const r = await getText(LEG + '/' + id + '/' + kind + '/' + num + '/data.xml', 'application/xml', clock.left(6000));
   if(!r.text) return r.status === 404 ? 'Could not find ' + kind + ' ' + num + ' in ' + id + ' (check the number with legislation_contents).'
-    : 'Could not retrieve ' + kind + ' ' + num + ' of ' + id + ' (legislation.gov.uk unavailable). Its wording was not checked.';
+    : 'Could not retrieve ' + kind + ' ' + num + ' of ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + '). Its wording was not checked.';
   const d = provisionFromXml(r.text, RESULT_CHARS, kind + '-' + num);
   if(!d) return 'Could not read ' + kind + ' ' + num + ' in ' + id + '.';
-  return (d.title || id) + ', ' + kind + ' ' + num + (d.valid ? ' (current version valid from ' + d.valid + ')' : '') +
+  return (d.title || id) + ', ' + kind + ' ' + num +
+    (d.since ? ' (this version of the provision in force since ' + d.since + ')'
+      : d.valid ? ' (version date for this provision not given; legislation.gov.uk data for the Act last updated ' + d.valid + ')' : '') +
     (d.extent ? ' [applies in: ' + extentLabel(d.extent) + ']' : '') +
     (d.prospective ? '\n*** WARNING: this text includes provisions NOT YET IN FORCE (prospective). Check which parts apply now. ***' : '') +
     // kept above the text so that length limits cannot cut it off
@@ -279,7 +319,7 @@ async function tSearchCases(a, clock){
   const q = cleanQuery(a.query);
   if(q.length < 3) return 'Give a search query of at least 3 characters.';
   const r = await getText(TNA + '/atom.xml?query=' + encodeURIComponent(q) + '&per_page=8&order=relevance', 'application/atom+xml', clock.left(5000));
-  if(!isFeed(r)) return 'Could not search Find Case Law (source unavailable). This does not mean no judgment exists.';
+  if(!isFeed(r)) return 'Could not search Find Case Law (' + (r.text ? 'unexpected response' : whyFailed(r, 'Find Case Law')) + '). This does not mean no judgment exists.';
   const rows = entries(r.text).slice(0, 8).filter(e => e.slug).map(e =>
     '- ' + e.title + (e.cite ? ' ' + e.cite : '') + ' (' + e.date + ') [' + courtLevel(e.slug) + '] [path: ' + e.slug + ']' + (e.summary ? ' - ' + e.summary : ''));
   return rows.length ? 'Judgments matching "' + q + '" (National Archives Find Case Law):\n' + rows.join('\n') : 'No judgments found for "' + q + '".';
@@ -288,8 +328,9 @@ async function tSearchCases(a, clock){
 async function tReadJudgment(a, clock){
   const path = String(a.path || '').trim().replace(/^\/+|\/+$/g, '');
   if(!CASE_PATH.test(path)) return 'Invalid path. Use the [path: ...] value from search_case_law, e.g. eat/2026/146.';
+  if(clock.remaining() < 2000) return 'Skipped: the research time limit was reached before judgment ' + path + ' could be read. It was not read.';
   const r = await getText(TNA + '/' + path + '/data.xml', 'application/xml', clock.left(7000));
-  if(!r.text) return r.status === 404 ? 'Judgment not found: ' + path + '.' : 'Could not retrieve judgment ' + path + ' (Find Case Law unavailable). It was not read.';
+  if(!r.text) return r.status === 404 ? 'Judgment not found: ' + path + '.' : 'Could not retrieve judgment ' + path + ' (' + whyFailed(r, 'Find Case Law') + '). It was not read.';
   const name = decode((r.text.match(/<FRBRname value="([^"]+)"/) || [])[1]);
   const date = (r.text.match(/<FRBRdate date="([^"]+)"/) || [])[1] || '';
   const bodyI = r.text.indexOf('<judgmentBody');
@@ -639,7 +680,11 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     const results = await Promise.all(uses.slice(0, 8).map(async u => {
       const key = u.name + JSON.stringify(u.input || {});
       let text = seen[key];
-      if(text === undefined){ text = cap(String(await runTool(u.name, u.input, clock, braveKey)), RESULT_CHARS); seen[key] = text; }
+      if(text === undefined){
+        text = cap(String(await runTool(u.name, u.input, clock, braveKey)), RESULT_CHARS);
+        // cache only lookups that worked, so a time-out isn't repeated from memory when the agent retries
+        if(resultKind(u.name, text) !== 'failed') seen[key] = text;
+      }
       return { u, text };
     }));
     // every tool_use needs a tool_result, even ones we skipped

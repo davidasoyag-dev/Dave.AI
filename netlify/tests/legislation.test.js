@@ -146,5 +146,18 @@ async function main(){
   has(d, '(s.211(1)).');                    // the calculator output is whole
 }
 
+// The version date shown must be the provision's own, not the whole Act's dct:valid (F-20261206-18).
+// Trimmed from legislation.gov.uk/ukpga/2015/15/section/62/data.xml, retrieved 2026-12-06.
+{
+  const cra = (p1group, p1) => '<Legislation><ukm:Metadata><dc:title>Consumer Rights Act 2015</dc:title><dct:valid>2026-10-29</dct:valid></ukm:Metadata>' +
+    '<Primary><Body><Part id="part-2" RestrictExtent="E+W+S+N.I." RestrictStartDate="2024-01-01"><Pblock id="part-2-crossheading-x" RestrictStartDate="2015-10-01">' +
+    '<P1group' + p1group + '><Title>Requirement for contract terms and notices to be fair</Title><P1 id="section-62"' + p1 + '><Pnumber>62</Pnumber><P1para><Text>An unfair term of a consumer contract is not binding on the consumer.</Text></P1para></P1></P1group>' +
+    '</Pblock></Part></Body></Primary></Legislation>';
+  assert.strictEqual(s.provisionFromXml(cra(' RestrictStartDate="2015-10-01"', ''), 6000, 'section-62').since, '2015-10-01');
+  assert.strictEqual(s.provisionFromXml(cra(' RestrictStartDate="2015-10-01"', ' RestrictStartDate="2020-01-01"'), 6000, 'section-62').since, '2020-01-01');
+  assert.strictEqual(s.provisionFromXml(cra('', ''), 6000, 'section-62').since, '');           // no provision date: none invented
+  assert.strictEqual(s.provisionFromXml(cra(' RestrictStartDate="2015-10-01"', ''), 6000, 'section-63').since, '');
+}
+
 main().then(() => console.log('all legislation tests passed'))
   .catch(e => { console.error(e && e.stack || String(e)); process.exit(1); });

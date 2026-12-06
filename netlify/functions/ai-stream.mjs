@@ -374,7 +374,7 @@ export default async (req) => {
   // untrusted data, and only that latest message is searched on.
   if (built.webSearch) {
     const last = outBody.messages[outBody.messages.length - 1];
-    const results = await research.researchSources(outBody.messages, key, process.env.BRAVE_SEARCH_KEY, { latestNews: built.latestNews, budgetMs: 8000 });
+    const results = await research.researchSources(outBody.messages, key, process.env.BRAVE_SEARCH_KEY, { latestNews: built.latestNews, budgetMs: 12000 });
     if (results) {
       // researchSources starts with this only when a provision or judgment was actually read
       const primary = results.indexOf('RESEARCH CUT-OFF:') === 0;
