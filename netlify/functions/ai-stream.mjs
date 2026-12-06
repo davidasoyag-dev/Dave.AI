@@ -286,11 +286,13 @@ async function refundAiAction(token, requestId, usage){
 }
 
 // Friendly message for each "not allowed" reason from consume_ai_action
+// Payments aren't live yet (PAYMENTS_LIVE = false), so these don't say "choose a plan" or "upgrade".
+// Restore that wording here (and in the other AI function) when payments go live.
 function limitMessage(reason, limit){
-  if(reason === 'trial_ended') return 'Your free trial has ended. Choose a plan to keep using Dave.AI.';
+  if(reason === 'trial_ended') return 'Your free trial has ended. Email support@daveai.law to keep using Dave.AI.';
   if(reason === 'daily_limit') return "You've reached today's limit of " + (limit || 100) + ' AI actions. It resets at midnight UK time.';
-  if(reason === 'trial_daily_limit') return "You've reached today's free-trial limit of " + (limit || 25) + ' AI actions. It resets at midnight UK time, or choose a plan to keep going.';
-  if(reason === 'monthly_limit') return "You've used all " + (limit || 20) + ' AI actions included in the Starter plan this month. Upgrade to Pro for more, or wait until your allowance resets on the 1st.';
+  if(reason === 'trial_daily_limit') return "You've reached today's free-trial limit of " + (limit || 25) + ' AI actions. It resets at midnight UK time.';
+  if(reason === 'monthly_limit') return "You've used all " + (limit || 20) + ' AI actions included in the Starter plan this month. Contact support@daveai.law for more, or wait until your allowance resets on the 1st.';
   if(reason === 'fair_use_limit') return "You've reached this month's fair-use limit of " + (limit || 300) + ' AI actions. Please contact support@daveai.law if you need more.';
   return 'Dave.AI is not available on your account right now. Please contact support@daveai.law.';
 }
