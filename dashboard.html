@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <script src="vendor/supabase.js?v=3810661a"></script>
+<script src="captcha.js?v=1"></script>
+<script>/* if captcha.js fails to load, sign-in still works */window.DaveCaptcha=window.DaveCaptcha||{enabled:function(){return false},opts:function(o){return Promise.resolve(o||{})}};window.captchaMessage=window.captchaMessage||function(){return null};</script>
 <script>
 const _sb = supabase.createClient(
   'https://wyribnzwosqzfnhomhig.supabase.co',
@@ -88,7 +90,7 @@ html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--t
 
 /* ── Cards ── */
 .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
 
 /* ── Stats ── */
@@ -433,7 +435,7 @@ textarea.chat-inp{resize:none;line-height:1.45;max-height:200px;overflow-y:auto;
   .trial-expired-plans{grid-template-columns:1fr;}
   .stats-row{grid-template-columns:repeat(2,1fr);}
   .cards-grid{grid-template-columns:1fr;}
-  .grid2{grid-template-columns:1fr;}
+  .grid2{grid-template-columns:minmax(0,1fr);}
   .qa-grid{grid-template-columns:1fr;}
   .view{padding:18px 16px;}
 }
@@ -1929,13 +1931,13 @@ function vDraft(){
           confNoticeHtml() +
           '<div class="field"><label for="dt">Document type</label><select class="inp" id="dt" onchange="draftForm.type=this.value">'+DRAFT_TYPES.map(function(t){ return '<option'+(t===draftForm.type?' selected':'')+'>'+escHtml(t)+'</option>'; }).join('')+'</select></div>' +
           '<div class="field"><label for="dp">Requirements</label><textarea class="inp" id="dp" rows="6" oninput="draftForm.prompt=this.value" placeholder="e.g. Mutual NDA between [Party A Ltd] and [Party B Ltd]. 24 month term. English law. Include non-solicitation clause…">'+escHtml(draftForm.prompt)+'</textarea></div>' +
-          '<div style="display:flex;gap:10px"><button class="btn btn-p" onclick="doDraft()" id="dbtn" style="white-space:nowrap"'+(_dBusy?' disabled':'')+'>'+(_dBusy?'Generating…':'Generate document')+'</button><button class="btn btn-g" onclick="document.getElementById(\'dp\').value=\'\';draftForm.prompt=\'\'">Clear</button><button class="btn btn-g" onclick="draftExample()">Try an example</button></div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:10px"><button class="btn btn-p" onclick="doDraft()" id="dbtn" style="white-space:nowrap"'+(_dBusy?' disabled':'')+'>'+(_dBusy?'Generating…':'Generate document')+'</button><button class="btn btn-g" onclick="document.getElementById(\'dp\').value=\'\';draftForm.prompt=\'\'">Clear</button><button class="btn btn-g" onclick="draftExample()">Try an example</button></div>' +
         '</div>' +
         '<div class="card draft-tips" style="background:rgba(79,114,196,.04);border-color:rgba(79,114,196,.12)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:10px;letter-spacing:.04em">Drafting tips</div><ul style="list-style:none;font-size:11px;color:var(--muted);line-height:1.9;padding:0"><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Use placeholders for parties, e.g. [Client Ltd] (company no. [●]), unless your firm has approved Dave.AI</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Specify the governing law (default: English law)</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Mention key terms: duration, payment, termination</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Add any special clauses you need</li></ul></div>' +
       '</div>' +
       '<div>' +
         '<div style="position:relative"><div class="ai-out" id="dout" aria-live="polite" style="min-height:360px">'+draftOutHtml()+'</div><div style="position:absolute;top:10px;right:10px"><button class="btn btn-g" style="font-size:11px;padding:6px 11px" onclick="if(window._lastDraftText){copyText(mdToPlain(window._lastDraftText),this);}else{showNotice(\'Generate a draft first.\', \'alert\', {id:\'validate\'});}">Copy</button></div></div>' +
-        '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-g" style="font-size:11px" onclick="saveDoc()" id="dbtn-save"'+(saveLbl==='Save to History'?'':' disabled')+'>'+saveLbl+'</button><button class="btn btn-g" style="font-size:11px" onclick="dlDoc()">Download .txt</button><button class="btn btn-g" style="font-size:11px" onclick="dlDocWord()">Download .doc (Word)</button></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn btn-g" style="font-size:11px" onclick="saveDoc()" id="dbtn-save"'+(saveLbl==='Save to History'?'':' disabled')+'>'+saveLbl+'</button><button class="btn btn-g" style="font-size:11px" onclick="dlDoc()">Download .txt</button><button class="btn btn-g" style="font-size:11px" onclick="dlDocWord()">Download .doc (Word)</button></div>' +
         '<div id="draft-refine" style="display:'+(hasDraft&&!_dBusy?'block':'none')+';margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:8px;letter-spacing:.04em">Refine this draft</div>'+confNoticeHtml()+'<div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dref" rows="2" aria-label="Refine this draft" placeholder="e.g. add a 6-month non-compete · make clause 4 stronger · shorten it" oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doRefineDraft();}"></textarea><button class="btn btn-p" onclick="doRefineDraft()" id="drefbtn" style="white-space:nowrap">Refine</button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>' +
       '</div>' +
     '</div>' +
@@ -3033,14 +3035,14 @@ async function updatePassword(){
     // Re-verify identity with the current password before changing it (email from
     // the live Supabase user, not the browser's saved session)
     var liveUser = (await _sb.auth.getUser()).data.user;
-    var check = await _sb.auth.signInWithPassword({ email: (liveUser && liveUser.email) || email, password: cur });
-    if(check.error) throw new Error('wrong-current');
+    var check = await _sb.auth.signInWithPassword({ email: (liveUser && liveUser.email) || email, password: cur, options: await DaveCaptcha.opts() });
+    if(check.error) throw new Error(captchaMessage(check.error) ? 'captcha' : 'wrong-current');
     var upd = await _sb.auth.updateUser({ password: next });
     if(upd.error) throw upd.error;
     if(curEl) curEl.value = ''; if(newEl) newEl.value = '';
     if(statusEl){ statusEl.style.color = '#1e6b34'; statusEl.textContent = 'Password updated ✓'; }
   } catch(e){
-    var msg = (e && e.message === 'wrong-current') ? 'Current password is incorrect.' : 'Could not update password — please try again.';
+    var msg = (e && e.message === 'wrong-current') ? 'Current password is incorrect.' : (e && e.message === 'captcha') ? captchaMessage({ message: 'captcha' }) : 'Could not update password — please try again.';
     if(statusEl){ statusEl.style.color = 'var(--red)'; statusEl.textContent = msg; }
   }
   if(btn){ btn.disabled = false; btn.textContent = 'Update password'; }
