@@ -173,6 +173,8 @@ body{font-family:'Space Grotesk',system-ui,sans-serif;background:var(--paper);co
 </div>
 
 <script src="vendor/supabase.js?v=3810661a"></script>
+<script src="captcha.js?v=1"></script>
+<script>/* if captcha.js fails to load, sign-in still works */window.DaveCaptcha=window.DaveCaptcha||{enabled:function(){return false},opts:function(o){return Promise.resolve(o||{})}};window.captchaMessage=window.captchaMessage||function(){return null};</script>
 <script>
 // Read the auth link details before the Supabase client consumes the URL hash
 var _authHash = window.location.hash || '';
@@ -301,7 +303,7 @@ async function doLogin(){
   btn.disabled = true;
   btn.textContent = 'Signing in…';
 
-  var result = await _sb.auth.signInWithPassword({ email: email, password: pass });
+  var result = await _sb.auth.signInWithPassword({ email: email, password: pass, options: await DaveCaptcha.opts() });
 
   if(result.error){
     var notConfirmed = result.error.code === 'email_not_confirmed' || /not confirmed/i.test(result.error.message || '');
@@ -314,7 +316,7 @@ async function doLogin(){
       rs.style.cssText = 'background:none;border:none;padding:0;color:#3558a8;text-decoration:underline;cursor:pointer;font:inherit';
       rs.onclick = async function(){
         rs.disabled = true; rs.textContent = 'Sending…';
-        var r = await _sb.auth.resend({ type: 'signup', email: email });
+        var r = await _sb.auth.resend({ type: 'signup', email: email, options: await DaveCaptcha.opts() });
         showErr(r.error ? 'Could not resend the email. Please try again in a minute.' : 'Confirmation email sent to ' + email + '. Check your inbox (and spam).');
       };
       errBoxEl.appendChild(rs);
@@ -322,7 +324,7 @@ async function doLogin(){
       btn.textContent = 'Sign in to Dave.AI →';
       return;
     }
-    showErr('Incorrect email or password. Please try again.');
+    showErr(captchaMessage(result.error) || 'Incorrect email or password. Please try again.');
     emailEl.classList.add('err-field');
     passEl.classList.add('err-field');
     btn.disabled = false;
@@ -370,15 +372,15 @@ async function showForgot(){
   btn.disabled = true;
   btn.textContent = 'Sending reset link…';
 
-  var result = await _sb.auth.resetPasswordForEmail(email, {
+  var result = await _sb.auth.resetPasswordForEmail(email, await DaveCaptcha.opts({
     redirectTo: 'https://daveai.law/login.html'
-  });
+  }));
 
   btn.disabled = false;
   btn.textContent = 'Sign in to Dave.AI →';
 
   if(result.error){
-    showErr('Could not send reset email. Please check your email address and try again.');
+    showErr(captchaMessage(result.error) || 'Could not send reset email. Please check your email address and try again.');
     return;
   }
 

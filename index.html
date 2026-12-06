@@ -3,6 +3,8 @@
 <head>
 <script src="vendor/email.min.js?v=4.4.1" defer></script>
 <script src="vendor/supabase.js?v=3810661a" defer></script>
+<script src="captcha.js?v=1" defer></script>
+<script>/* if captcha.js fails to load, sign-in still works */window.DaveCaptcha=window.DaveCaptcha||{enabled:function(){return false},opts:function(o){return Promise.resolve(o||{})}};window.captchaMessage=window.captchaMessage||function(){return null};</script>
 <script>
 // Libraries are deferred; initialise once the DOM (and deferred scripts) are ready.
 var _sb = null;
@@ -1782,7 +1784,7 @@ async function landingLogin(){
 
   btn.disabled = true; btn.textContent = 'Signing in…';
 
-  var result = await _sb.auth.signInWithPassword({ email: email, password: pass });
+  var result = await _sb.auth.signInWithPassword({ email: email, password: pass, options: await DaveCaptcha.opts() });
 
   if(result.error){
     var notConfirmed = result.error.code === 'email_not_confirmed' || /not confirmed/i.test(result.error.message || '');
@@ -1794,12 +1796,12 @@ async function landingLogin(){
       rs.style.cssText = 'background:none;border:none;padding:0;color:#1a4fb8;text-decoration:underline;cursor:pointer;font:inherit';
       rs.onclick = async function(){
         rs.disabled = true; rs.textContent = 'Sending…';
-        var r = await _sb.auth.resend({ type: 'signup', email: email });
+        var r = await _sb.auth.resend({ type: 'signup', email: email, options: await DaveCaptcha.opts() });
         err.textContent = r.error ? 'Could not resend the email. Please try again in a minute.' : 'Confirmation email sent to ' + email + '. Check your inbox (and spam).';
       };
       err.appendChild(rs);
     } else {
-      err.textContent = 'Incorrect email or password. Please try again.';
+      err.textContent = captchaMessage(result.error) || 'Incorrect email or password. Please try again.';
     }
     err.style.display = 'block';
     btn.disabled = false; btn.textContent = 'Sign in to Dave.AI →';
@@ -1843,7 +1845,7 @@ async function suSignUp(){
 
   var result;
   try {
-    result = await _sb.auth.signUp({ email: email, password: pass, options: { data: meta, emailRedirectTo: 'https://daveai.law/login.html' } });
+    result = await _sb.auth.signUp({ email: email, password: pass, options: await DaveCaptcha.opts({ data: meta, emailRedirectTo: 'https://daveai.law/login.html' }) });
   } catch(e){
     result = { error: { message: 'Could not create your account. Please check your connection and try again.' } };
   }
@@ -1855,7 +1857,7 @@ async function suSignUp(){
   if(result.error || already){
     errEl.textContent = already
       ? 'An account with this email already exists. Sign in instead.'
-      : (result.error.message || 'Could not create your account. Please try again.');
+      : (captchaMessage(result.error) || result.error.message || 'Could not create your account. Please try again.');
     errEl.style.display = 'block';
     btn.textContent = 'Start my 14-day free trial →';
     suValidate();
@@ -1866,7 +1868,7 @@ async function suSignUp(){
   if(!hasSession){
     // Try immediate sign in (works if email confirmation is disabled)
     try {
-      var si = await _sb.auth.signInWithPassword({ email: email, password: pass });
+      var si = await _sb.auth.signInWithPassword({ email: email, password: pass, options: await DaveCaptcha.opts() });
       hasSession = !!(si && !si.error && si.data && si.data.session);
     } catch(e){}
   }
