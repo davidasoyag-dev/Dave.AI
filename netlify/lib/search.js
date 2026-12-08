@@ -25,7 +25,7 @@ const TNA = 'https://caselaw.nationalarchives.gov.uk';
 
 const MAX_ROUNDS = 4;
 const RESULT_CHARS = 6000;      // per tool result
-const NOTE_CHARS = 2200;        // extra room for a provision's amendment notes (at most 6 + 3 notes of 200 characters, with labels)
+const NOTE_CHARS = 2950;        // extra room for a provision's commencement, amendment and special-case notes (at most 3 + 6 + 3 notes of 200 characters, with labels)
 const DOSSIER_CHARS = 36000;    // all results together
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -43,7 +43,8 @@ const cap = (s, n) => (s.length > n ? s.slice(0, n) + ' [...cut for length]' : s
 function cleanQuery(q){
   return String(q || '').replace(/[^A-Za-z0-9()&,' -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 }
-const LEG_ID = /^(ukpga|uksi|asp|ssi|anaw|asc|nisi|nia|wsi|ukla|ukcm|mwa)\/\d{4}\/\d{1,5}$/;
+// eur / eudr / eudn: retained (assimilated) EU regulations, directives and decisions, e.g. the UK GDPR is eur/2016/679
+const LEG_ID = /^(ukpga|uksi|asp|ssi|anaw|asc|nisi|nia|wsi|ukla|ukcm|mwa|eur|eudr|eudn)\/\d{4}\/\d{1,5}$/;
 const CASE_PATH = /^(tna\.[a-z0-9]{6,12}|[a-z]{2,6}(\/[a-z]{1,8}){0,2}\/\d{4}\/\d{1,5})$/;
 
 function makeClock(totalMs){
@@ -135,18 +136,22 @@ function courtLevel(path){
 async function tSearchLegislation(a, clock){
   const q = cleanQuery(a.query);
   if(q.length < 3) return 'Give a search query of at least 3 characters.';
-  const [byTitle, byText] = await Promise.all([
+  // Retained (assimilated) EU law such as the UK GDPR (eur/2016/679) is searched by title in its own query, run in
+  // parallel, so EU regulations never push UK Acts out of the title list; at most 3 of them are added (F-20261208-28).
+  const [byTitle, byText, byEu] = await Promise.all([
     getText(LEG + '/ukpga+uksi+asp+ssi+anaw+asc+nisi/data.feed?title=' + encodeURIComponent(q), 'application/atom+xml', clock.left(4000)),
-    getText(LEG + '/ukpga+uksi/data.feed?text=' + encodeURIComponent(q), 'application/atom+xml', clock.left(4000))
+    getText(LEG + '/ukpga+uksi/data.feed?text=' + encodeURIComponent(q), 'application/atom+xml', clock.left(4000)),
+    getText(LEG + '/eur/data.feed?title=' + encodeURIComponent(q), 'application/atom+xml', clock.left(4000))
   ]);
   const seen = {}, rows = [];
-  entries(byTitle.text).slice(0, 6).concat(entries(byText.text).slice(0, 6)).forEach(e => {
+  entries(byTitle.text).slice(0, 6).concat(entries(byEu.text).slice(0, 3), entries(byText.text).slice(0, 6)).forEach(e => {
     const id = legId(e.id) || legId(e.url);
     if(!id || seen[id]) return; seen[id] = 1;
     rows.push('- ' + e.title + '  [id: ' + id + ']' + (e.summary ? ' - ' + e.summary : ''));
   });
-  const down = !isFeed(byTitle) || !isFeed(byText);
-  if(rows.length) return 'Legislation matching "' + q + '":\n' + rows.slice(0, 10).join('\n') + (down ? '\n(Part of this search was unavailable, so the list may be incomplete.)' : '');
+  const down = !isFeed(byTitle) || !isFeed(byText) || !isFeed(byEu);
+  // up to 13 rows: the 10 UK rows shown before, plus the at most 3 EU ones
+  if(rows.length) return 'Legislation matching "' + q + '":\n' + rows.slice(0, 13).join('\n') + (down ? '\n(Part of this search was unavailable, so the list may be incomplete.)' : '');
   if(down) return 'Could not search legislation.gov.uk (source unavailable). This does not mean no legislation exists.';
   return 'No legislation found for "' + q + '". Try the exact Act title or different words.';
 }
@@ -159,12 +164,13 @@ async function tContents(a, clock){
   const title = decode((r.text.match(/<ContentsTitle>([\s\S]*?)<\/ContentsTitle>/) || [])[1]);
   const filter = cleanQuery(a.filter).toLowerCase().split(' ').filter(w => w.length > 2);
   const items = []; let part = '', pblock = '';
-  const re = /<(ContentsPart|ContentsChapter|ContentsPblock|ContentsSchedule|ContentsItem)\b[^>]*>\s*(?:<ContentsNumber>([^<]*)<\/ContentsNumber>)?\s*(?:<ContentsTitle>([\s\S]*?)<\/ContentsTitle>)?/g;
+  // retained EU law (eur/...) has ContentsEUPart / EUTitle / EUChapter (shown like a Part) and ContentsEUSection (like a cross-heading)
+  const re = /<(ContentsPart|ContentsChapter|ContentsPblock|ContentsSchedule|ContentsEUPart|ContentsEUTitle|ContentsEUChapter|ContentsEUSection|ContentsItem)\b[^>]*>\s*(?:<ContentsNumber>([^<]*)<\/ContentsNumber>)?\s*(?:<ContentsTitle>([\s\S]*?)<\/ContentsTitle>)?/g;
   let m;
   while((m = re.exec(r.text))){
     const num = decode(m[2]), ttl = decode(m[3]);
-    if(m[1] === 'ContentsPart' || m[1] === 'ContentsSchedule'){ part = (num + ' ' + ttl).trim(); pblock = ''; items.push({ kind: 'part', text: part }); }
-    else if(m[1] === 'ContentsChapter' || m[1] === 'ContentsPblock'){ pblock = ttl || num; }
+    if(m[1] === 'ContentsPart' || m[1] === 'ContentsSchedule' || m[1] === 'ContentsEUPart' || m[1] === 'ContentsEUTitle' || m[1] === 'ContentsEUChapter'){ part = (num + ' ' + ttl).trim(); pblock = ''; items.push({ kind: 'part', text: part }); }
+    else if(m[1] === 'ContentsChapter' || m[1] === 'ContentsPblock' || m[1] === 'ContentsEUSection'){ pblock = ttl || num; }
     else if(m[1] === 'ContentsItem'){ items.push({ kind: 'item', text: (num ? num + ' ' : '') + ttl, part, pblock }); }
   }
   if(!items.length) return 'Could not read the contents page for ' + id + '.';
@@ -256,8 +262,10 @@ function provisionStart(body, ref){
 // legislation.gov.uk's own annotations for a provision, from the <Commentaries> block of its data.xml.
 // Type="F" notes record changes to the wording ("Reg. 13(2A) inserted (E.W.S.) (1.10.2011) by ...").
 // Type="C" notes record that the provision is applied, modified or excluded for particular cases,
-// without any change to its wording. Bounded: at most 6 F and 3 C notes of 200 characters each
-// (the size NOTE_CHARS allows for); amendMore / specialMore say how many were left out.
+// without any change to its wording. Type="I" notes record commencement ("S. 199 in force at 1.9.2025 in so
+// far as not already in force by S.I. 2025/349, reg. 3"), the only in-force dates on the page (F-20261208-31).
+// Bounded: at most 6 F, 3 C and 3 I notes of 200 characters each (the size NOTE_CHARS allows for);
+// amendMore / specialMore / commenceMore say how many were left out.
 function commentaryNotes(body, comm){
   const refd = {};
   (body.match(/CommentaryRef(?:\s+Ref)?="[^"]+"/g) || []).forEach(x => { refd[x.slice(x.indexOf('"') + 1, -1)] = true; });
@@ -266,7 +274,7 @@ function commentaryNotes(body, comm){
   let m;
   while((m = re.exec(comm))){
     const type = (m[1].match(/\sType="([A-Z])"/) || [])[1], id = (m[1].match(/\sid="([^"]+)"/) || [])[1];
-    if(type !== 'F' && type !== 'C') continue;
+    if(type !== 'F' && type !== 'C' && type !== 'I') continue;
     const t = decode(m[2].replace(/<\/Para>\s*<Para\b/g, '; <Para')).replace(/\s+([,;)])/g, '$1').replace(/\(\s+/g, '(');
     if(t) all.push({ type, id, t: t.length > 200 ? t.slice(0, 200) + '...' : t });
   }
@@ -274,14 +282,22 @@ function commentaryNotes(body, comm){
   const mine = all.filter(n => refd[n.id]);
   const use = mine.length ? mine : all;
   const f = use.filter(n => n.type === 'F').map(n => n.t), c = use.filter(n => n.type === 'C').map(n => n.t);
+  const inf = use.filter(n => n.type === 'I').map(n => n.t);
   // the notes are usually listed oldest first: keep the oldest change (often the provision's insertion) and the newest ones
   const amend = f.length > 6 ? [f[0]].concat(f.slice(-5)) : f;
   const special = c.slice(-3);
-  return { amend, amendMore: f.length - amend.length, special, specialMore: c.length - special.length };
+  // likewise the first commencement (often "for specified purposes") and the newest two (often "in so far as not already in force")
+  const commence = inf.length > 3 ? [inf[0]].concat(inf.slice(-2)) : inf;
+  return { amend, amendMore: f.length - amend.length, special, specialMore: c.length - special.length, commence, commenceMore: inf.length - commence.length };
 }
 // Printed after the provision's text, inside its own NOTE_CHARS allowance, so the notes never push statute wording out.
 function notesText(n){
   const lines = [];
+  if(n.commence.length){
+    lines.push('COMMENCEMENT NOTES (legislation.gov.uk: when this provision was brought into force; "for specified purposes" means only partly):');
+    n.commence.forEach(t => lines.push('- ' + t));
+    if(n.commenceMore) lines.push('- and ' + n.commenceMore + ' more commencement note(s) not shown');
+  }
   if(n.amend.length){
     lines.push('AMENDMENT NOTES (legislation.gov.uk):');
     n.amend.forEach(t => lines.push('- ' + t));
@@ -301,7 +317,8 @@ function provisionFromXml(xml, maxChars, ref){
     valid: (xml.match(/<dct:valid>([^<]+)<\/dct:valid>/) || [])[1] || '',
     title: decode((xml.match(/<dc:title>([^<]+)<\/dc:title>/) || [])[1])
   };
-  const i = xml.search(/<(Primary|Secondary|EUPrimary|EUSecondary)\b/);
+  // EURetained: retained (assimilated) EU law, e.g. eur/2016/679/article/33 (F-20261208-28)
+  const i = xml.search(/<(Primary|Secondary|EUPrimary|EUSecondary|EURetained)\b/);
   if(i === -1) return null;
   let body = xml.slice(i);
   const c = body.search(/<Commentaries\b/);
@@ -314,7 +331,8 @@ function provisionFromXml(xml, maxChars, ref){
   const today = new Date().toISOString().slice(0, 10);
   const starts = (body.match(/RestrictStartDate="(\d{4}-\d{2}-\d{2})"/g) || []).map(x => x.slice(19, 29));
   const prospective = /Status="Prospective"/.test(body) || starts.some(d => d > today);
-  const spaced = body.replace(/<Pnumber>/g, ' (').replace(/<\/Pnumber>/g, ') ').replace(/<\/(Text|Title|P1para|P2para|P3para|P4para)>/g, '\n');
+  // EU text has <Pnumber PuncBefore=".." PuncAfter=".."> with attributes
+  const spaced = body.replace(/<Pnumber\b[^>]*>/g, ' (').replace(/<\/Pnumber>/g, ') ').replace(/<\/(Text|Title|P1para|P2para|P3para|P4para)>/g, '\n');
   const text = decode(spaced.replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' '));
   if(text.length < 20) return null;
   const parents = (head.match(/\sid="(part|schedule)-[^"]*"/g) || []).map(x => x.slice(5, -1).toLowerCase());
@@ -619,12 +637,12 @@ const CALC_TOOLS = ['calc_notice', 'calc_redundancy_pay', 'calc_time_limit', 'ca
 // ───────────────────────── tool definitions for the model ─────────────────────────
 function toolDefs(latestNews){
   const t = [
-    { name: 'search_legislation', description: 'Find UK Acts and statutory instruments on legislation.gov.uk by exact title or by topic words. Returns titles with an id such as ukpga/1996/18.',
+    { name: 'search_legislation', description: 'Find UK Acts and statutory instruments on legislation.gov.uk by exact title or by topic words, and retained (assimilated) EU regulations by their EU title. Returns titles with an id such as ukpga/1996/18 or eur/2016/679.',
       input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Act title or generic legal topic, e.g. "Employment Rights Act 1996" or "redundancy consultation"' } }, required: ['query'] } },
     { name: 'legislation_contents', description: 'Show the contents (parts and section titles) of an Act or instrument so you can find the right provisions. Without "filter" it lists the Parts; with "filter" words it lists matching sections.',
       input_schema: { type: 'object', properties: { id: { type: 'string', description: 'id from search_legislation, e.g. ukpga/1996/18' }, filter: { type: 'string', description: 'optional words to match in section titles, e.g. "notice dismissal"' } }, required: ['id'] } },
-    { name: 'read_legislation', description: 'Read the latest wording of one provision on legislation.gov.uk, with its version date, the UK nations it applies in, and warnings if any of it is not yet in force or if amendments to it have not yet been applied to the text. Call it several times (in parallel) for several provisions.',
-      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1"' } }, required: ['id', 'provision'] } },
+    { name: 'read_legislation', description: 'Read the latest wording of one provision on legislation.gov.uk, with its version date, the UK nations it applies in, its commencement and amendment notes, and warnings if any of it is not yet in force or if amendments to it have not yet been applied to the text. Call it several times (in parallel) for several provisions.',
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33"' } }, required: ['id', 'provision'] } },
     { name: 'recent_legislation', description: 'List the newest UK Acts and statutory instruments published, optionally filtered by topic words. Use it to check whether the area has been changed recently.',
       input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'secondary', 'all'] }, filter: { type: 'string', description: 'topic words, e.g. "employment"' } } } },
     { name: 'search_case_law', description: 'Search National Archives Find Case Law (judgments of the UK courts and tribunals) by generic legal topic. Returns names, neutral citations, dates and a path for read_judgment.',
@@ -669,7 +687,7 @@ const AGENT_SYSTEM =
   'You are the research stage of Dave.AI, a legal research tool for UK solicitors. Your job is to gather the PRIMARY legal material a separate answering model will need to give an accurate, current answer. You do not write the answer.\n\n' +
   'Work like a careful researcher:\n' +
   '1. Identify the area of law and the jurisdiction (England and Wales unless the question names Scotland or Northern Ireland).\n' +
-  '2. Find the relevant Acts and statutory instruments (search_legislation). Where a long Act is involved, use legislation_contents (with filter words) to locate the right sections rather than guessing section numbers.\n' +
+  '2. Find the relevant Acts and statutory instruments (search_legislation). Where a long Act is involved, use legislation_contents (with filter words) to locate the right sections rather than guessing section numbers. Retained EU law (now called assimilated law) is on legislation.gov.uk too: the UK GDPR is id eur/2016/679, read with provision "article N"; search for it by its EU title ("General Data Protection Regulation"), not "UK GDPR".\n' +
   '3. READ the current wording of every provision that governs the question with read_legislation: the operative section, its definitions, exceptions, time limits and any commencement or transitional provisions. Do not rely on memory for what the law says. Read several provisions in the same round.\n' +
   '4. Check whether the area has changed recently (recent_legislation) and note any provision flagged as not yet in force or as having unapplied amendments.\n' +
   '5. Find the leading authorities (search_case_law) and read the relevant paragraphs of the most important judgments (read_judgment with focus words). Prefer recent appellate authority.\n' +
