@@ -25,6 +25,7 @@ const TNA = 'https://caselaw.nationalarchives.gov.uk';
 
 const MAX_ROUNDS = 4;
 const RESULT_CHARS = 6000;      // per tool result
+const NOTE_CHARS = 2200;        // extra room for a provision's amendment notes (at most 6 + 3 notes of 200 characters, with labels)
 const DOSSIER_CHARS = 36000;    // all results together
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -229,10 +230,13 @@ function unappliedEffects(xml, ref, parents){
   return out.sort((x, y) => x.date.localeCompare(y.date)).map(x => x.text);
 }
 
-// When this version of one provision came into force. dct:valid belongs to the whole Act's
+// The date of the legislation.gov.uk page version of one provision. dct:valid belongs to the whole Act's
 // data (it changes whenever any part is updated), so it must not be shown as the provision's date.
 // The provision's own version date is RestrictStartDate on its element (id="section-62") or on
 // the P1group that wraps it. Returns '' if neither is there.
+// It is NOT a commencement date (F-20261208-1): it moves whenever any change or annotation to any part
+// of the provision is recorded, including a note that the provision is applied or excluded for one
+// unrelated case. The real dates are in the commentary notes (commentaryNotes below).
 function provisionStart(body, ref){
   if(!ref) return '';
   const m = new RegExp('\\sid="' + String(ref).replace(/[^A-Za-z0-9-]/g, '') + '"', 'i').exec(body);
@@ -249,6 +253,48 @@ function provisionStart(body, ref){
   return d ? d[1] : '';
 }
 
+// legislation.gov.uk's own annotations for a provision, from the <Commentaries> block of its data.xml.
+// Type="F" notes record changes to the wording ("Reg. 13(2A) inserted (E.W.S.) (1.10.2011) by ...").
+// Type="C" notes record that the provision is applied, modified or excluded for particular cases,
+// without any change to its wording. Bounded: at most 6 F and 3 C notes of 200 characters each
+// (the size NOTE_CHARS allows for); amendMore / specialMore say how many were left out.
+function commentaryNotes(body, comm){
+  const refd = {};
+  (body.match(/CommentaryRef(?:\s+Ref)?="[^"]+"/g) || []).forEach(x => { refd[x.slice(x.indexOf('"') + 1, -1)] = true; });
+  const all = [];
+  const re = /<Commentary\b([^>]*)>([\s\S]*?)<\/Commentary>/g;
+  let m;
+  while((m = re.exec(comm))){
+    const type = (m[1].match(/\sType="([A-Z])"/) || [])[1], id = (m[1].match(/\sid="([^"]+)"/) || [])[1];
+    if(type !== 'F' && type !== 'C') continue;
+    const t = decode(m[2].replace(/<\/Para>\s*<Para\b/g, '; <Para')).replace(/\s+([,;)])/g, '$1').replace(/\(\s+/g, '(');
+    if(t) all.push({ type, id, t: t.length > 200 ? t.slice(0, 200) + '...' : t });
+  }
+  // prefer the notes that this provision's own text points to
+  const mine = all.filter(n => refd[n.id]);
+  const use = mine.length ? mine : all;
+  const f = use.filter(n => n.type === 'F').map(n => n.t), c = use.filter(n => n.type === 'C').map(n => n.t);
+  // the notes are usually listed oldest first: keep the oldest change (often the provision's insertion) and the newest ones
+  const amend = f.length > 6 ? [f[0]].concat(f.slice(-5)) : f;
+  const special = c.slice(-3);
+  return { amend, amendMore: f.length - amend.length, special, specialMore: c.length - special.length };
+}
+// Printed after the provision's text, inside its own NOTE_CHARS allowance, so the notes never push statute wording out.
+function notesText(n){
+  const lines = [];
+  if(n.amend.length){
+    lines.push('AMENDMENT NOTES (legislation.gov.uk):');
+    n.amend.forEach(t => lines.push('- ' + t));
+    if(n.amendMore) lines.push('- and ' + n.amendMore + ' more amendment note(s) not shown');
+  }
+  if(n.special.length){
+    lines.push('SPECIAL-CASE NOTES (legislation.gov.uk: special-case applications or exclusions, not changes to the wording):');
+    n.special.forEach(t => lines.push('- ' + t));
+    if(n.specialMore) lines.push('- and ' + n.specialMore + ' earlier note(s) of this kind not shown');
+  }
+  return lines.length ? '\n' + lines.join('\n') : '';
+}
+
 // Pull the readable text and status out of a provision's CLML XML
 function provisionFromXml(xml, maxChars, ref){
   const meta = {
@@ -259,6 +305,7 @@ function provisionFromXml(xml, maxChars, ref){
   if(i === -1) return null;
   let body = xml.slice(i);
   const c = body.search(/<Commentaries\b/);
+  const comm = c === -1 ? '' : body.slice(c);
   if(c !== -1) body = body.slice(0, c);
   const firstP = body.search(/<P1\b/);
   const head = firstP === -1 ? body : body.slice(0, firstP);
@@ -271,7 +318,7 @@ function provisionFromXml(xml, maxChars, ref){
   const text = decode(spaced.replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' '));
   if(text.length < 20) return null;
   const parents = (head.match(/\sid="(part|schedule)-[^"]*"/g) || []).map(x => x.slice(5, -1).toLowerCase());
-  return { text: cap(text, maxChars), prospective, extent, valid: meta.valid, since: provisionStart(body, ref), title: meta.title, pending: unappliedEffects(xml, ref, parents) };
+  return { text: cap(text, maxChars), prospective, extent, valid: meta.valid, since: provisionStart(body, ref), title: meta.title, pending: unappliedEffects(xml, ref, parents), notes: commentaryNotes(body, comm) };
 }
 
 async function tReadLegislation(a, clock){
@@ -288,15 +335,16 @@ async function tReadLegislation(a, clock){
     : 'Could not retrieve ' + kind + ' ' + num + ' of ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + '). Its wording was not checked.';
   const d = provisionFromXml(r.text, RESULT_CHARS, kind + '-' + num);
   if(!d) return 'Could not read ' + kind + ' ' + num + ' in ' + id + '.';
-  return (d.title || id) + ', ' + kind + ' ' + num +
-    (d.since ? ' (this version of the provision in force since ' + d.since + ')'
+  const head = (d.title || id) + ', ' + kind + ' ' + num +
+    (d.since ? ' (legislation.gov.uk page version dated ' + d.since + ': the date of the latest recorded change or annotation to any part of this provision, NOT the date the provision or any sub-paragraph came into force)'
       : d.valid ? ' (version date for this provision not given; legislation.gov.uk data for the Act last updated ' + d.valid + ')' : '') +
     (d.extent ? ' [applies in: ' + extentLabel(d.extent) + ']' : '') +
     (d.prospective ? '\n*** WARNING: this text includes provisions NOT YET IN FORCE (prospective). Check which parts apply now. ***' : '') +
     // kept above the text so that length limits cannot cut it off
     (d.pending.length ? '\n*** WARNING: UNAPPLIED AMENDMENTS. legislation.gov.uk lists ' + d.pending.length + ' change(s) to this provision not yet made to the text below, so it may be out of date or about to change:\n' +
-      d.pending.slice(0, 6).map(x => '- ' + x).join('\n') + (d.pending.length > 6 ? '\n- and ' + (d.pending.length - 6) + ' more' : '') + ' ***' : '') +
-    '\n' + d.text;
+      d.pending.slice(0, 6).map(x => '- ' + x).join('\n') + (d.pending.length > 6 ? '\n- and ' + (d.pending.length - 6) + ' more' : '') + ' ***' : '');
+  // the heading and text keep the usual RESULT_CHARS limit; the notes come after it, in their own bounded room
+  return cap(head + '\n' + d.text, RESULT_CHARS) + notesText(d.notes);
 }
 
 async function tRecent(a, clock){
@@ -347,17 +395,29 @@ async function tReadJudgment(a, clock){
     if(t) paras.push((num ? num + ' ' : '') + t);
   }
   const focus = cleanQuery(a.focus).toLowerCase().split(' ').filter(w => w.length > 3);
-  let chosen;
-  if(focus.length){
-    const score = p => focus.reduce((n, w) => n + (p.toLowerCase().indexOf(w) !== -1 ? 1 : 0), 0);
-    const ranked = paras.map((p, i) => ({ p, i, s: score(p) })).filter(x => x.s > 0).sort((x, y) => y.s - x.s || x.i - y.i).slice(0, 14).sort((x, y) => x.i - y.i);
-    chosen = ranked.map(x => x.p);
-    if(!chosen.length) chosen = paras.slice(0, 10);
-  } else chosen = paras.slice(0, 12);
   if(!headnote && !paras.length) return 'Could not read any judgment text at ' + path + '.';
-  return name + (date ? ' (' + date + ')' : '') + ' [' + path + '] [' + courtLevel(path) + ']; ' + paras.length + ' paragraphs.\n' +
-    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n' +
-    cap(chosen.join('\n'), RESULT_CHARS - 1500);
+  const intro = name + (date ? ' (' + date + ')' : '') + ' [' + path + '] [' + courtLevel(path) + ']; ' + paras.length + ' paragraphs.\n' +
+    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n';
+  // The closing paragraphs are always kept: that is where the result is usually stated (F-20261208-3).
+  // The other paragraphs are fitted to the size limit in relevance order FIRST and only then put back in
+  // reading order; cutting after the sort always removed the latest paragraphs, i.e. the court's reasoning.
+  const clip = (p, n) => (p.length > n ? p.slice(0, n) + ' [...]' : p);
+  const tail = paras.length > 3 ? paras.slice(-3).map(p => clip(p, 400)) : [];
+  const lead = tail.length ? paras.slice(0, -3) : paras;
+  const tailText = tail.length ? '\nCLOSING PARAGRAPHS (the result is usually stated here; where several judges give judgments these may be one judge\'s view only):\n' + tail.join('\n') : '';
+  let room = Math.min(RESULT_CHARS - 1500, RESULT_CHARS - intro.length) - tailText.length;
+  let chosen = [];
+  if(focus.length && tail.length){      // a judgment of three paragraphs or fewer is simply shown whole
+    const score = p => focus.reduce((n, w) => n + (p.toLowerCase().indexOf(w) !== -1 ? 1 : 0), 0);
+    const fit = [];
+    lead.map((p, i) => ({ p: clip(p, 900), i, s: score(p) })).filter(x => x.s > 0)
+      .sort((x, y) => y.s - x.s || y.i - x.i)
+      .forEach(x => { if(x.p.length + 1 <= room){ fit.push(x); room -= x.p.length + 1; } });
+    chosen = fit.sort((x, y) => x.i - y.i).map(x => x.p);
+  }
+  // no focus words, none of them found, or a very short judgment: the opening paragraphs
+  const extract = chosen.length ? chosen.join('\n') : cap(lead.slice(0, focus.length ? 10 : 12).join('\n'), Math.max(0, room - 20));
+  return intro + extract + tailText;
 }
 
 // Approved UK official sources for the optional open-web step. BAILII is deliberately NOT here:
@@ -667,7 +727,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
   const conv = agentMessages(messages);
   if(!conv.length) return '';
   const tools = toolDefs(!!(o.latestNews && braveKey));
-  const dossier = [], calcs = [], limits = [], empties = []; let used = 0, readPrimary = false;
+  const dossier = [], calcs = [], empties = []; let limits = [], used = 0, readPrimary = false;     // limits: { key, line }
   const seen = {};
   const started = new Date();
 
@@ -681,7 +741,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
       const key = u.name + JSON.stringify(u.input || {});
       let text = seen[key];
       if(text === undefined){
-        text = cap(String(await runTool(u.name, u.input, clock, braveKey)), RESULT_CHARS);
+        text = cap(String(await runTool(u.name, u.input, clock, braveKey)), RESULT_CHARS + (u.name === 'read_legislation' ? NOTE_CHARS : 0));
         // cache only lookups that worked, so a time-out isn't repeated from memory when the agent retries
         if(resultKind(u.name, text) !== 'failed') seen[key] = text;
       }
@@ -693,8 +753,9 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     results.forEach(r => {
       const kind = resultKind(r.u.name, r.text);
       if(kind !== 'ok'){
-        const list = kind === 'empty' ? empties : limits, line = r.u.name + ': ' + r.text.slice(0, 180).replace(/\n/g, ' ');
-        if(list.indexOf(line) === -1) list.push(line);
+        const line = r.u.name + ': ' + r.text.slice(0, 180).replace(/\n/g, ' ');
+        if(kind === 'empty'){ if(empties.indexOf(line) === -1) empties.push(line); }
+        else if(!limits.some(l => l.line === line)) limits.push({ key: r.u.name + JSON.stringify(r.u.input || {}), line });
         return;
       }
       // calculator results are short and exact: kept outside the budget, so earlier long reads cannot push them out
@@ -705,6 +766,9 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
       used += t.length;
       dossier.push(t);
     });
+    // a lookup that failed and then worked when the agent tried it again is no longer a limitation
+    // (F-20261208-10): seen holds every lookup that has worked
+    limits = limits.filter(l => seen[l.key] === undefined);
     if(clock.over()) break;
   }
   if(!dossier.length && !calcs.length) return '';
@@ -713,7 +777,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     ? 'RESEARCH CUT-OFF: material retrieved live on ' + cutoff + ' from legislation.gov.uk and the National Archives Find Case Law' + (tools.some(t => t.name === 'search_govuk') ? ' and approved UK official bodies' : '') + '. Anything published or changed after that is not reflected.\n'
     : 'NO PRIMARY TEXT READ (' + cutoff + '): no provision or judgment was successfully read. What follows is only search listings, contents pages, web summaries or calculations.\n';
   return head +
-    (limits.length ? 'RESEARCH LIMITATIONS (these lookups did not succeed; do not claim they were checked):\n' + limits.slice(0, 8).map(l => '- ' + l).join('\n') + '\n' : '') +
+    (limits.length ? 'RESEARCH LIMITATIONS (these lookups did not succeed; do not claim they were checked):\n' + limits.slice(0, 8).map(l => '- ' + l.line).join('\n') + '\n' : '') +
     (empties.length ? 'SEARCHES WITH NO MATCHES (the source answered but found nothing for that wording; this does not show that none exists):\n' + empties.slice(0, 6).map(l => '- ' + l).join('\n') + '\n' : '') +
     '\n' + calcs.concat(dossier).join('\n\n---\n\n');
 }

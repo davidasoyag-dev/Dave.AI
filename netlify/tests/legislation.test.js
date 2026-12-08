@@ -2,8 +2,12 @@
 // Run with Node:  node netlify/tests/legislation.test.js
 // The <ukm:UnappliedEffect> fixtures are trimmed from legislation.gov.uk data.xml files
 // (ERA 1996, Companies Act 2006, S.I. 2006/246) retrieved on 2026-11-28. No network is used.
+// The files in fixtures/ are trimmed copies of official data.xml files; each one names its source.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const s = require('../lib/search.js');
+const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 const has = (out, text) => assert.ok(out.indexOf(text) !== -1, 'expected "' + text + '" in:\n' + out);
 const hasNot = (out, text) => assert.ok(out.indexOf(text) === -1, 'did not expect "' + text + '" in:\n' + out);
 
@@ -54,14 +58,15 @@ const feed = entries => '<?xml version="1.0"?><feed xmlns="http://www.w3.org/200
 const reply = (status, body) => Promise.resolve({ ok: status === 200, status, text: () => Promise.resolve(body), json: () => Promise.resolve(body) });
 let source = () => reply(503, '');
 let plan = [];     // tool calls the stubbed research model asks for
+let rounds = 1;    // how many rounds it asks for them (the same calls each time)
 let asked = 0;
 global.fetch = url => {
   if(String(url).indexOf('api.anthropic.com') === -1) return source(String(url));
-  return reply(200, asked++ ? { content: [], stop_reason: 'end_turn' } :
+  return reply(200, asked++ >= rounds ? { content: [], stop_reason: 'end_turn' } :
     { stop_reason: 'tool_use', content: plan.map((p, i) => ({ type: 'tool_use', id: 't' + i, name: p[0], input: p[1] })) });
 };
 const run = (name, input) => s.runTool(name, input, s.makeClock(5000), 'key');
-const research = calls => { plan = calls; asked = 0; return s.researchSources([{ role: 'user', content: 'q' }], 'k', 'key', { latestNews: true }); };
+const research = (calls, n) => { plan = calls; rounds = n || 1; asked = 0; return s.researchSources([{ role: 'user', content: 'q' }], 'k', 'key', { latestNews: true }); };
 
 const LOOKUPS = [
   ['search_legislation', { query: 'redundancy' }],
@@ -144,6 +149,123 @@ async function main(){
   assert.ok(d.indexOf('CALCULATION') < d.indexOf('Test Act 1996, section 1'));
   has(d, 'Test Act 1996, section 6');
   has(d, '(s.211(1)).');                    // the calculator output is whole
+
+  // ───────── the page version date is not a commencement date (F-20261208-1) ─────────
+  // TUPE reg 13: the page version is dated 16.7.2026 only because of a note that excludes reg 13 for one
+  // transfer (British Steel). Reg 13(2A) was inserted on 1.10.2011, and the commentary notes say so.
+  source = url => reply(200, fixture(url.indexOf('/regulation/13/') !== -1 ? 'tupe-reg13.xml' : 'lpcda-s5a.xml'));
+  let out = await run('read_legislation', { id: 'uksi/2006/246', provision: 'regulation 13' });
+  has(out, 'Regulations 2006, regulation 13 (legislation.gov.uk page version dated 2026-07-16: the date of the latest recorded change or annotation to any part of this provision, NOT the date the provision or any sub-paragraph came into force)');
+  hasNot(out, 'in force since');
+  hasNot(out, 'this version of the provision');
+  const amendAt = out.indexOf('\nAMENDMENT NOTES (legislation.gov.uk):\n'), specialAt = out.indexOf('\nSPECIAL-CASE NOTES (');
+  assert.ok(amendAt > out.indexOf('suitable information relating to the use of agency workers') && specialAt > amendAt, out);   // after the text
+  const amendBlock = out.slice(amendAt, specialAt), specialBlock = out.slice(specialAt);
+  has(amendBlock, '- Reg. 13(2A) inserted (E.W.S.) (1.10.2011) by The Agency Workers Regulations 2010 (S.I. 2010/93), reg. 1(1), Sch. 2 para. 29');
+  has(amendBlock, '- Word in reg. 13(1) inserted (E.W.S.) (31.1.2014) by ');
+  hasNot(amendBlock, '16.7.2026');
+  has(specialBlock, 'special-case applications or exclusions, not changes to the wording');
+  has(specialBlock, '- Reg. 13 excluded (16.7.2026) by The Modification of the Law (British Steel Limited Property Transfer) Regulations 2026');
+  assert.strictEqual(out.split('16.7.2026').length, 2, '16.7.2026 is shown once, as a special-case exclusion');
+  has(specialBlock, '- and 1 earlier note(s) of this kind not shown');      // four such notes: the newest three are shown
+
+  // LPCDA 1998 s.5A: the page version date (29.3.2013) is Scotland's date; s.5A(2A) came in on 16.3.2013 for E.W. N.I.
+  out = await run('read_legislation', { id: 'ukpga/1998/20', provision: 'section 5A' });
+  has(out, 'section 5A (legislation.gov.uk page version dated 2013-03-29: ');
+  hasNot(out, 'in force since');
+  has(out, '- S. 5A inserted (7.8.2002) by ');
+  has(out, '- S. 5A(2A) inserted (16.3.2013 for E.W. N.I. and 29.3.2013 for S.) by The Late Payment of Commercial Debts Regulations 2013');
+  hasNot(out, 'SPECIAL-CASE NOTES');
+  // notes that the text itself points to are preferred: sub-sections (4) and (5) are trimmed from this fixture, so their notes are left out
+  hasNot(out, 'S. 5A(4)');
+
+  // bounded: at most 6 amendment notes and 3 special-case notes of 200 characters, after text that keeps its usual limit
+  const note = (type, i) => '<Commentary id="n' + type + i + '" Type="' + type + '"><Para><Text>Note ' + type + i + ' ' + 'y'.repeat(300) + '</Text></Para></Commentary>';
+  const many = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => note('F', i)).join('') + [1, 2, 3, 4, 5, 6].map(i => note('C', i)).join('') + note('I', 1);
+  source = () => reply(200, page('', []).replace('long enough to be read.', 'long enough to be read. ' + 'x'.repeat(7000)).replace('</Legislation>', '<Commentaries>' + many + '</Commentaries></Legislation>'));
+  out = await run('read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' });
+  assert.ok(out.length <= 6000 + 2200, 'read_legislation result too long: ' + out.length);
+  has(out, 'x [...cut for length]\nAMENDMENT NOTES (legislation.gov.uk):\n- Note F1 y');
+  ['F5', 'F6', 'F7', 'F8', 'F9', 'C4', 'C5', 'C6'].forEach(n => has(out, '- Note ' + n + ' y'));
+  ['F2', 'F3', 'F4', 'C1', 'C2', 'C3', 'I1'].forEach(n => hasNot(out, 'Note ' + n + ' '));
+  has(out, '- and 3 more amendment note(s) not shown');
+  has(out, '- and 3 earlier note(s) of this kind not shown');
+  assert.ok(out.split('\n').filter(l => l.indexOf('- Note ') === 0).every(l => l.length <= 205), 'each note is cut to 200 characters');
+  d = await research([['read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' }]]);
+  has(d, '- and 3 earlier note(s) of this kind not shown');      // the notes reach the dossier whole
+
+  // ───────── read_judgment keeps the court's reasoning and the result (F-20261208-3) ─────────
+  // Royal Mail Group Ltd v CWU [2009] EWCA Civ 1045. The fixture keeps paragraphs 3, 16, 43 and 68 to 72. The filler
+  // stands in for the other hundred or so paragraphs (about 50,000 characters), mostly the parties' submissions.
+  const filler = (from, n) => Array.from({ length: n }, (x, i) => '<paragraph eId="f' + (from + i) + '"><num>' + (from + i) + '.</num><content><p>' +
+    'Filler standing in for a paragraph of submissions about regulation 13 and the information to be given. ' + 'z'.repeat(300) + '</p></content></paragraph>').join('');
+  const rm = fixture('royal-mail-v-cwu-2009-ewca-civ-1045.xml')
+    .replace('<paragraph eId="para_43">', filler(17, 26) + '<paragraph eId="para_43">').replace('<paragraph eId="para_68">', filler(44, 24) + '<paragraph eId="para_68">');
+  const rmCase = { path: 'ewca/civ/2009/1045', focus: 'regulation information legal implications' };
+  source = () => reply(200, rm);
+  out = await run('read_judgment', rmCase);
+  has(out, 'Royal Mail Group Ltd v Communication Workers Union (2009-10-14) [ewca/civ/2009/1045] [');
+  has(out, '; 58 paragraphs.\nEXTRACT (paragraphs mentioning regulation, information, legal, implications):\n3. The issue arises in this way.');
+  // the holding (para 68) and the result (para 70) are both there, in reading order, inside the size limit
+  has(out, '\n68. In my view the EAT were correct in their view that the language of Regulation 13(2)(b) obliges the employer to describe what he genuinely believes to be the legal social and economic implications.');
+  has(out, '\nCLOSING PARAGRAPHS (the result is usually stated here; ');
+  assert.ok(out.endsWith('\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree.'), out.slice(-300));
+  const at = t => out.indexOf(t);
+  assert.ok(at('\n3. ') < at('\n16. ') && at('\n16. ') < at('\n43. ') && at('\n43. ') < at('\n68. ') && at('\n68. ') < at('\nCLOSING PARAGRAPHS'), out);
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  hasNot(out, 'cut for length');
+  has(out, ' [...]\n');                                       // a long paragraph that was shortened says so
+  // without focus words: the opening paragraphs, and still the closing ones
+  out = await run('read_judgment', { path: rmCase.path });
+  has(out, 'EXTRACT (opening paragraphs):\n3. The issue arises in this way.');
+  assert.ok(out.endsWith('\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree.'), out.slice(-300));
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  // a full headnote and long closing paragraphs still fit, and the end is not cut off
+  source = () => reply(200, rm.replace('<decision>', '<decision><p>' + 'h'.repeat(2000) + '</p>').replace('I also agree.', 'I also agree. ' + 'w'.repeat(900)));
+  out = await run('read_judgment', rmCase);
+  has(out, 'SUMMARY/HEADNOTE: hhhh');
+  has(out, '\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree. www');
+  assert.ok(out.endsWith('www [...]'), out.slice(-100));
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  hasNot(out, 'cut for length');
+  // a very short judgment is shown whole, with no separate closing block
+  source = () => reply(200, '<akomaNtoso><FRBRname value="A v B"/><judgmentBody><decision><paragraph><num>1.</num><content><p>The regulation applies.</p></content></paragraph>' +
+    '<paragraph><num>2.</num><content><p>The appeal is allowed.</p></content></paragraph></decision></judgmentBody></akomaNtoso>');
+  out = await run('read_judgment', { path: 'eat/2026/1', focus: 'regulation' });
+  assert.ok(out.endsWith(':\n1. The regulation applies.\n2. The appeal is allowed.'), out);
+  hasNot(out, 'CLOSING PARAGRAPHS');
+
+  // ───────── a lookup that fails once and works on the retry is not a limitation (F-20261208-10) ─────────
+  let tries = 0;
+  const s86 = ['read_legislation', { id: 'ukpga/1996/18', provision: 'section 86' }];
+  source = url => url.indexOf('/section/86/') === -1 ? reply(503, '')
+    : (tries++ ? reply(200, page('', [])) : Promise.reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+  d = await research([s86, LOOKUPS[4]], 2);                 // the research model asks for the same two lookups twice
+  assert.strictEqual(tries, 2);                             // the failure was not answered from memory
+  assert.ok(d.indexOf('RESEARCH CUT-OFF:') === 0, d);
+  has(d, 'Test Act 1996, section 86');
+  hasNot(d, 'read_legislation: Could not retrieve section 86');
+  assert.strictEqual(d.split('- search_case_law: Could not search Find Case Law').length, 2, 'a lookup that failed both times is listed once');
+  tries = 0;
+  d = await research([s86], 2);
+  has(d, 'Test Act 1996, section 86');
+  hasNot(d, 'RESEARCH LIMITATIONS');
+  // and one that never works is still listed
+  source = () => reply(503, '');
+  d = await research([s86, ['calc_arithmetic', { expression: '2+2' }]], 2);
+  has(d, '- read_legislation: Could not retrieve section 86 of ukpga/1996/18');
+}
+
+// The Research prompt must carry the same rule about page version dates in the streaming and the buffered function.
+{
+  const src = ['ai-stream.mjs', 'ai-proxy.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'functions', f), 'utf8'));
+  const rules = src.map(t => t.split('\n').map(l => l.trim()).filter(l =>
+    l.indexOf('Each statute extract is headed with the date of the legislation.gov.uk page version that was read.') !== -1 ||
+    l.indexOf('A page version date alone is not evidence of a change.') !== -1));
+  assert.strictEqual(rules[0].length, 2);
+  assert.deepStrictEqual(rules[0], rules[1]);
+  has(rules[0][0], 'otherwise say the amendment history was not checked.');
+  src.forEach(t => { hasNot(t, 'Statute text shows the current version date'); hasNot(t, 'Note if a law has recently changed'); });
 }
 
 // The version date shown must be the provision's own, not the whole Act's dct:valid (F-20261206-18).
