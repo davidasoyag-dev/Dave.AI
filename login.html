@@ -196,7 +196,7 @@ var _settingPassword = false;
 // An emailed link of the form login.html?token_hash=...&type=... that is waiting for the person's click
 var _pendingLink = null;
 var LINK_TYPES = ['signup', 'recovery', 'invite', 'magiclink', 'email_change'];
-var LINK_EXPIRED_MSG = 'That link has expired or was already used. If you were confirming your email, your account is probably confirmed already: sign in below with the password you chose. Otherwise enter your email and use "Forgot password?".';
+var LINK_EXPIRED_MSG = 'That link has run out (links last 1 hour) or was already used. Sign in below with your email and password. If your email still needs confirming, you will get a "Resend confirmation email" button. If a colleague invited you, or you have forgotten your password, enter your email and use "Forgot password?" to choose one.';
 
 // Password-reset and team-invite links land here: show "set new password"
 // instead of jumping straight to the dashboard.
