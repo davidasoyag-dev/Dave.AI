@@ -137,7 +137,7 @@
     { id: 44, area: 'Data protection', q: 'What is the maximum ICO fine for a serious data protection infringement?',
       any: ['17\\.5', '£17\\.5 million|17,500,000'], m: ['4%'], expect: 'UK GDPR higher maximum £17.5m or 4% of worldwide turnover' },
     { id: 45, area: 'Data protection', q: 'When must a personal data breach be reported to the ICO?',
-      any: ['72 hours'], m: ['Article 33|Art\\.? ?33'], expect: 'UK GDPR Art 33; Art 34 to individuals if high risk' },
+      any: ['72 hours'], m: ['Article 33|Art\\.? ?33', 'Commission'], no: ['could not retrieve'], expect: 'UK GDPR Art 33 read from legislation.gov.uk (eur/2016/679), not from memory; Art 34 to individuals if high risk' },
 
     // ---------------- IP ----------------
     { id: 46, area: 'Intellectual property', q: 'How long does copyright last in a literary work in the UK?',

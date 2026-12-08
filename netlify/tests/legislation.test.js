@@ -160,6 +160,10 @@ async function main(){
   hasNot(out, 'this version of the provision');
   const amendAt = out.indexOf('\nAMENDMENT NOTES (legislation.gov.uk):\n'), specialAt = out.indexOf('\nSPECIAL-CASE NOTES (');
   assert.ok(amendAt > out.indexOf('suitable information relating to the use of agency workers') && specialAt > amendAt, out);   // after the text
+  // the commencement (Type="I") note is kept and comes first, after the text (F-20261208-31)
+  const commenceAt = out.indexOf('\nCOMMENCEMENT NOTES (legislation.gov.uk: when this provision was brought into force; "for specified purposes" means only partly):\n');
+  assert.ok(commenceAt > out.indexOf('suitable information relating to the use of agency workers') && commenceAt < amendAt, out);
+  has(out.slice(commenceAt, amendAt + 1), '\n- Reg. 13 in force at 6.4.2006, see reg. 1(2)\n');
   const amendBlock = out.slice(amendAt, specialAt), specialBlock = out.slice(specialAt);
   has(amendBlock, '- Reg. 13(2A) inserted (E.W.S.) (1.10.2011) by The Agency Workers Regulations 2010 (S.I. 2010/93), reg. 1(1), Sch. 2 para. 29');
   has(amendBlock, '- Word in reg. 13(1) inserted (E.W.S.) (31.1.2014) by ');
@@ -179,20 +183,107 @@ async function main(){
   // notes that the text itself points to are preferred: sub-sections (4) and (5) are trimmed from this fixture, so their notes are left out
   hasNot(out, 'S. 5A(4)');
 
-  // bounded: at most 6 amendment notes and 3 special-case notes of 200 characters, after text that keeps its usual limit
+  // bounded: at most 3 commencement, 6 amendment and 3 special-case notes of 200 characters, after text that keeps its usual limit
   const note = (type, i) => '<Commentary id="n' + type + i + '" Type="' + type + '"><Para><Text>Note ' + type + i + ' ' + 'y'.repeat(300) + '</Text></Para></Commentary>';
-  const many = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => note('F', i)).join('') + [1, 2, 3, 4, 5, 6].map(i => note('C', i)).join('') + note('I', 1);
+  const many = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => note('F', i)).join('') + [1, 2, 3, 4, 5, 6].map(i => note('C', i)).join('') + [1, 2, 3, 4, 5].map(i => note('I', i)).join('') + note('M', 1);
   source = () => reply(200, page('', []).replace('long enough to be read.', 'long enough to be read. ' + 'x'.repeat(7000)).replace('</Legislation>', '<Commentaries>' + many + '</Commentaries></Legislation>'));
   out = await run('read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' });
-  assert.ok(out.length <= 6000 + 2200, 'read_legislation result too long: ' + out.length);
-  has(out, 'x [...cut for length]\nAMENDMENT NOTES (legislation.gov.uk):\n- Note F1 y');
-  ['F5', 'F6', 'F7', 'F8', 'F9', 'C4', 'C5', 'C6'].forEach(n => has(out, '- Note ' + n + ' y'));
-  ['F2', 'F3', 'F4', 'C1', 'C2', 'C3', 'I1'].forEach(n => hasNot(out, 'Note ' + n + ' '));
+  assert.ok(out.length <= 6000 + 2950, 'read_legislation result too long: ' + out.length);           // NOTE_CHARS in search.js
+  has(out, 'x [...cut for length]\nCOMMENCEMENT NOTES (legislation.gov.uk: when this provision was brought into force; "for specified purposes" means only partly):\n- Note I1 y');
+  has(out, '...\n- and 2 more commencement note(s) not shown\nAMENDMENT NOTES (legislation.gov.uk):\n- Note F1 y');
+  ['I4', 'I5', 'F5', 'F6', 'F7', 'F8', 'F9', 'C4', 'C5', 'C6'].forEach(n => has(out, '- Note ' + n + ' y'));
+  ['I2', 'I3', 'F2', 'F3', 'F4', 'C1', 'C2', 'C3', 'M1'].forEach(n => hasNot(out, 'Note ' + n + ' '));
   has(out, '- and 3 more amendment note(s) not shown');
   has(out, '- and 3 earlier note(s) of this kind not shown');
   assert.ok(out.split('\n').filter(l => l.indexOf('- Note ') === 0).every(l => l.length <= 205), 'each note is cut to 200 characters');
   d = await research([['read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' }]]);
   has(d, '- and 3 earlier note(s) of this kind not shown');      // the notes reach the dossier whole
+  // even with a three-digit count of left-out notes in every block, the notes fit in NOTE_CHARS
+  const worst = out.replace(/- and \d+ /g, '- and 999 ');
+  assert.ok(worst.length <= 6000 + 2950, 'notes could be cut: ' + worst.length);
+
+  // ───────── commencement notes give the in-force dates, including staged commencement (F-20261208-31) ─────────
+  // ECCTA 2023 s.199 (failure to prevent fraud): in force at Royal Assent for specified purposes, and on 1.9.2025 for the rest.
+  source = () => reply(200, fixture('eccta-s199.xml'));
+  out = await run('read_legislation', { id: 'ukpga/2023/56', provision: 'section 199' });
+  has(out, 'Economic Crime and Corporate Transparency Act 2023, section 199 (legislation.gov.uk page version dated 2025-09-01: ');
+  has(out, 'reasonable in all the circumstances to expect the body to have any prevention procedures in place.\nCOMMENCEMENT NOTES (legislation.gov.uk: when this provision was brought into force; "for specified purposes" means only partly):\n' +
+    '- S. 199 in force at Royal Assent for specified purposes, see s. 219(1)(2)(b)\n- S. 199 in force at 1.9.2025 in so far as not already in force by S.I. 2025/349, reg. 3');
+  assert.ok(out.endsWith('reg. 3'), out.slice(-200));
+  hasNot(out, 'AMENDMENT NOTES');
+  hasNot(out, 'in force since');
+  hasNot(out, 'WARNING');
+  d = await research([['read_legislation', { id: 'ukpga/2023/56', provision: 'section 199' }]]);
+  has(d, '- S. 199 in force at Royal Assent for specified purposes');
+  has(d, '- S. 199 in force at 1.9.2025 in so far as not already in force');
+
+  // ───────── retained (assimilated) EU law: the UK GDPR, eur/2016/679 (F-20261208-28) ─────────
+  urls = [];
+  source = url => { urls.push(url); return reply(200, fixture('uk-gdpr-art33.xml')); };
+  out = await run('read_legislation', { id: 'eur/2016/679', provision: 'Article 33' });
+  assert.deepStrictEqual(urls, ['https://www.legislation.gov.uk/eur/2016/679/article/33/data.xml']);
+  hasNot(out, 'Invalid id');
+  hasNot(out, 'Could not');
+  has(out, '(United Kingdom General Data Protection Regulation) (Text with EEA relevance), article 33 (legislation.gov.uk page version dated 2026-09-30: ');
+  has(out, '[applies in: England, Wales, Scotland, Northern Ireland]');
+  has(out, '(1) In the case of a personal data breach, the controller shall without undue delay and, where feasible, not later than 72 hours after having become aware of it, notify the personal data breach to the Commission');
+  has(out, '(3) The notification referred to in paragraph 1 shall at least:');
+  has(out, '(a) describe the nature of the personal data breach');
+  has(out, 'That documentation shall enable the Commission to verify compliance with this Article.\nAMENDMENT NOTES (legislation.gov.uk):\n');
+  has(out, '- Word in Art. 33(1) substituted (30.9.2026) by The Data (Use and Access) Act 2025 (Consequential Amendments and Transitional Provision) Regulations 2026 (S.I. 2026/386)');
+  has(out, '- Words in Art. 33(1) substituted (31.12.2020) by The Data Protection, Privacy and Electronic Communications (Amendments etc) (EU Exit) Regulations 2019 (S.I. 2019/419)');
+  has(out, '- and 1 more amendment note(s) not shown');                // seven notes: the first and the newest five are shown
+  hasNot(out, 'COMMENCEMENT NOTES');
+  hasNot(out, 'WARNING');
+  d = await research([['read_legislation', { id: 'eur/2016/679', provision: 'article 33' }]]);
+  assert.ok(d.indexOf('RESEARCH CUT-OFF:') === 0, d.slice(0, 200));
+  has(d, 'not later than 72 hours after having become aware of it');
+  hasNot(d, 'RESEARCH LIMITATIONS');
+  // its contents page, with EU chapters and sections (modelled on legislation.gov.uk/eur/2016/679/contents/data.xml)
+  const euContents = '<Contents><ContentsTitle>Regulation (EU) 2016/679 (United Kingdom General Data Protection Regulation)</ContentsTitle>' +
+    '<ContentsEUChapter ContentRef="chapter-I" RestrictExtent="E+W+S+N.I."><ContentsNumber>CHAPTER I</ContentsNumber><ContentsTitle>General provisions</ContentsTitle>' +
+    '<ContentsItem ContentRef="article-1"><ContentsNumber>Article 1</ContentsNumber><ContentsTitle>Subject-matter and objectives</ContentsTitle></ContentsItem></ContentsEUChapter>' +
+    '<ContentsEUChapter ContentRef="chapter-IV"><ContentsNumber>CHAPTER IV</ContentsNumber><ContentsTitle>Controller and processor</ContentsTitle>' +
+    '<ContentsEUSection ContentRef="chapter-IV-section-2"><ContentsNumber>Section 2</ContentsNumber><ContentsTitle>Security of personal data</ContentsTitle>' +
+    '<ContentsItem ContentRef="article-32"><ContentsNumber>Article 32</ContentsNumber><ContentsTitle>Security of processing</ContentsTitle></ContentsItem>' +
+    '<ContentsItem ContentRef="article-33"><ContentsNumber>Article 33</ContentsNumber><ContentsTitle>Notification of a personal data breach to the Commission</ContentsTitle></ContentsItem>' +
+    '</ContentsEUSection></ContentsEUChapter></Contents>';
+  urls = [];
+  source = url => { urls.push(url); return reply(200, euContents); };
+  out = await run('legislation_contents', { id: 'eur/2016/679', filter: 'breach notification' });
+  assert.deepStrictEqual(urls, ['https://www.legislation.gov.uk/eur/2016/679/contents/data.xml']);
+  has(out, '\n  Article 33 Notification of a personal data breach to the Commission   [CHAPTER IV Controller and processor / Security of personal data]');
+  hasNot(out, 'Article 32');
+  out = await run('legislation_contents', { id: 'eur/2016/679' });
+  has(out, ':\nCHAPTER I General provisions\n  Article 1 Subject-matter and objectives\nCHAPTER IV Controller and processor\n  Article 32 Security of processing\n');
+  // EU directives and decisions are accepted ids too; anything else is still refused
+  source = () => reply(404, '');
+  has(await run('read_legislation', { id: 'eudr/2000/78', provision: 'article 1' }), 'Could not find article 1 in eudr/2000/78');
+  has(await run('legislation_contents', { id: 'eudn/2010/87' }), 'Could not find a contents page for eudn/2010/87');
+  for(const id of ['eur/2016/679/article/33', 'eur/16/679', 'EUR/2016/679', 'euro/2016/679', 'xyz/2016/679', '../eur/2016/679', 'eur/2016/679?x=1', 'eur/2016/', 'eur/2016/123456', ' ', 'ukpga/1996/18/section/1']){
+    has(await run('read_legislation', { id, provision: 'article 33' }), 'Invalid id');
+    has(await run('legislation_contents', { id }), 'Invalid id');
+  }
+  // search: the EU title query is separate, adds at most 3 rows, and never pushes UK Acts out
+  const entry = id => '<entry><id>http://www.legislation.gov.uk/id/' + id + '</id><title>Title of ' + id + '</title><link rel="alternate" href="x"/></entry>';
+  const feeds = { uk: [1, 2, 3, 4, 5, 6, 7].map(n => 'ukpga/2018/' + n), eu: ['eur/2016/679', 'eur/2018/1725', 'eur/2017/78', 'eur/2013/603'], text: [11, 12, 13, 14, 15, 16, 17].map(n => 'uksi/2019/' + n) };
+  urls = [];
+  source = url => { urls.push(url);
+    const which = url.indexOf('/eur/data.feed?title=') !== -1 ? 'eu' : (url.indexOf('?title=') !== -1 ? 'uk' : 'text');
+    return feeds[which] ? reply(200, feed(feeds[which].map(entry).join(''))) : reply(503, ''); };
+  out = await run('search_legislation', { query: 'General Data Protection Regulation' });
+  assert.strictEqual(urls.length, 3);
+  assert.ok(urls.indexOf('https://www.legislation.gov.uk/eur/data.feed?title=General%20Data%20Protection%20Regulation') !== -1, urls.join('\n'));
+  const ids = o => (o.match(/\[id: [^\]]+\]/g) || []).map(x => x.slice(5, -1));
+  assert.deepStrictEqual(ids(out), feeds.uk.slice(0, 6).concat(feeds.eu.slice(0, 3), feeds.text.slice(0, 4)));     // the same 10 UK rows as before
+  hasNot(out, 'Part of this search was unavailable');
+  feeds.uk = []; feeds.text = [];                              // what really happens for the GDPR: only the EU title search finds it
+  out = await run('search_legislation', { query: 'General Data Protection Regulation' });
+  assert.deepStrictEqual(ids(out), feeds.eu.slice(0, 3));
+  feeds.uk = ['ukpga/2018/12']; delete feeds.eu;               // the EU search is down: say the list may be incomplete
+  out = await run('search_legislation', { query: 'data protection' });
+  assert.deepStrictEqual(ids(out), ['ukpga/2018/12']);
+  has(out, 'Part of this search was unavailable');
 
   // ───────── read_judgment keeps the court's reasoning and the result (F-20261208-3) ─────────
   // Royal Mail Group Ltd v CWU [2009] EWCA Civ 1045. The fixture keeps paragraphs 3, 16, 43 and 68 to 72. The filler
@@ -266,6 +357,18 @@ async function main(){
   assert.deepStrictEqual(rules[0], rules[1]);
   has(rules[0][0], 'otherwise say the amendment history was not checked.');
   src.forEach(t => { hasNot(t, 'Statute text shows the current version date'); hasNot(t, 'Note if a law has recently changed'); });
+  // commencement notes (F-20261208-31)
+  has(rules[0][0], 'otherwise say the amendment history was not checked. COMMENCEMENT NOTES give the in-force dates; if one says "for specified purposes" or "in so far as not already in force", say the provision was commenced in stages.');
+  has(rules[0][1], 'or an AMENDMENT NOTES or COMMENCEMENT NOTES line shows one.');
+}
+
+// The research stage is told where the UK GDPR is (F-20261208-28).
+{
+  const lib = fs.readFileSync(path.join(__dirname, '..', 'lib', 'search.js'), 'utf8');
+  has(lib, 'the UK GDPR is id eur/2016/679, read with provision "article N"; search for it by its EU title ("General Data Protection Regulation"), not "UK GDPR".');
+  const defs = JSON.stringify(s.toolDefs(false));
+  has(defs, 'or eur/2016/679');
+  has(defs, '\\"article 33\\"');
 }
 
 // The version date shown must be the provision's own, not the whole Act's dct:valid (F-20261206-18).
