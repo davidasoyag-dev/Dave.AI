@@ -468,6 +468,7 @@ button.qa{font:inherit;text-align:inherit;color:inherit;width:100%;margin:0;-web
 .an-btns .an-x{color:var(--muted);}
 .nav-scrim{display:none;}
 .view-title:focus{outline:none;}
+.msg-a-body[tabindex="-1"]:focus{outline:none;}
 .rs-mob-hist{display:none;flex-shrink:0;margin-bottom:12px;font-size:12px;}
 .rs-mob-hist summary{cursor:pointer;color:var(--blue2);font-weight:600;padding:4px 0;}
 .rs-mob-hist[open] summary{margin-bottom:6px;}
@@ -2152,6 +2153,8 @@ async function doDocChat(){
   try{
   inp.value=''; dcMsgs.push({role:'user',content:q}); go('docchat');
   var el=document.getElementById('dcmsgs'); if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI</div><div class="msg-a-body" id="dc-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  // go() rebuilt the view and destroyed the focused question box: keep keyboard focus on the answer in progress
+  var dcs=document.getElementById('dc-streaming'); if(dcs){ dcs.tabIndex=-1; dcs.focus({preventScroll:true}); }
   var sys=null; // system prompt is set by the server (feature 'docchat')
   var dcLim=150000, dcTrunc=dcDoc.length>dcLim;
   // The document block must stay byte-identical between questions so the server can cache it
@@ -2193,6 +2196,9 @@ async function doDocChat(){
   }
   // Only re-render if the user is still on Ask a Doc; the answer stays in dcMsgs for when they return
   if(currentView==='docchat') go('docchat');
+  // The re-render destroyed the focused placeholder: move focus to the finished answer, unless the user has put focus somewhere else
+  var dcBodies=document.querySelectorAll('#dcmsgs .msg-a-body'), dcLa=dcBodies[dcBodies.length-1];
+  if(dcLa && document.activeElement===document.body) dcLa.focus({preventScroll:true});
   var dcLast=dcMsgs[dcMsgs.length-1];
   announceStatus(dcLast && dcLast.role==='assistant' && !dcLast.error ? (dcLast.partial ? 'Ask a Doc answer was cut off' : 'Ask a Doc answer ready') : 'Ask a Doc answer could not be completed');
 }
@@ -2759,6 +2765,8 @@ async function doR(){
   go('research');
   var el=document.getElementById('cmsgs');
   if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI Legal Research</div><div class="msg-a-body" id="r-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  // go() rebuilt the view and destroyed the focused question box: keep keyboard focus on the answer in progress
+  var rs=document.getElementById('r-streaming'); if(rs){ rs.tabIndex=-1; rs.focus({preventScroll:true}); }
   var rSys=null; // system prompt is set by the server (feature 'research')
   function stripFollowups(s){ return (s||'').replace(/\n*FOLLOWUPS:[\s\S]*$/i,'').trim(); }
   // Recent conversation (last 6 entries before this question), alternating user/assistant, ~20k chars max
@@ -2805,6 +2813,9 @@ async function doR(){
   }
   // Only re-render if the user is still on Research; the answer stays in chatMsgs for when they return
   if(currentView==='research') go('research');
+  // The re-render destroyed the focused placeholder: move focus to the finished answer, unless the user has put focus somewhere else
+  var rBodies=document.querySelectorAll('#cmsgs .msg-a-body'), rLa=rBodies[rBodies.length-1];
+  if(rLa && document.activeElement===document.body) rLa.focus({preventScroll:true});
   var rLast=chatMsgs[chatMsgs.length-1];
   announceStatus(rLast && rLast.role==='assistant' && !rLast.error ? (rLast.partial ? 'Research answer was cut off' : 'Research answer ready') : 'Research answer could not be completed');
 }
