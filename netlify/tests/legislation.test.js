@@ -192,6 +192,47 @@ async function main(){
   assert.ok(out.split('\n').filter(l => l.indexOf('- Note ') === 0).every(l => l.length <= 205), 'each note is cut to 200 characters');
   d = await research([['read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' }]]);
   has(d, '- and 3 earlier note(s) of this kind not shown');      // the notes reach the dossier whole
+
+  // ───────── read_judgment keeps the court's reasoning and the result (F-20261208-3) ─────────
+  // Royal Mail Group Ltd v CWU [2009] EWCA Civ 1045. The fixture keeps paragraphs 3, 16, 43 and 68 to 72. The filler
+  // stands in for the other hundred or so paragraphs (about 50,000 characters), mostly the parties' submissions.
+  const filler = (from, n) => Array.from({ length: n }, (x, i) => '<paragraph eId="f' + (from + i) + '"><num>' + (from + i) + '.</num><content><p>' +
+    'Filler standing in for a paragraph of submissions about regulation 13 and the information to be given. ' + 'z'.repeat(300) + '</p></content></paragraph>').join('');
+  const rm = fixture('royal-mail-v-cwu-2009-ewca-civ-1045.xml')
+    .replace('<paragraph eId="para_43">', filler(17, 26) + '<paragraph eId="para_43">').replace('<paragraph eId="para_68">', filler(44, 24) + '<paragraph eId="para_68">');
+  const rmCase = { path: 'ewca/civ/2009/1045', focus: 'regulation information legal implications' };
+  source = () => reply(200, rm);
+  out = await run('read_judgment', rmCase);
+  has(out, 'Royal Mail Group Ltd v Communication Workers Union (2009-10-14) [ewca/civ/2009/1045] [');
+  has(out, '; 58 paragraphs.\nEXTRACT (paragraphs mentioning regulation, information, legal, implications):\n3. The issue arises in this way.');
+  // the holding (para 68) and the result (para 70) are both there, in reading order, inside the size limit
+  has(out, '\n68. In my view the EAT were correct in their view that the language of Regulation 13(2)(b) obliges the employer to describe what he genuinely believes to be the legal social and economic implications.');
+  has(out, '\nCLOSING PARAGRAPHS (the result is usually stated here; ');
+  assert.ok(out.endsWith('\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree.'), out.slice(-300));
+  const at = t => out.indexOf(t);
+  assert.ok(at('\n3. ') < at('\n16. ') && at('\n16. ') < at('\n43. ') && at('\n43. ') < at('\n68. ') && at('\n68. ') < at('\nCLOSING PARAGRAPHS'), out);
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  hasNot(out, 'cut for length');
+  has(out, ' [...]\n');                                       // a long paragraph that was shortened says so
+  // without focus words: the opening paragraphs, and still the closing ones
+  out = await run('read_judgment', { path: rmCase.path });
+  has(out, 'EXTRACT (opening paragraphs):\n3. The issue arises in this way.');
+  assert.ok(out.endsWith('\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree.'), out.slice(-300));
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  // a full headnote and long closing paragraphs still fit, and the end is not cut off
+  source = () => reply(200, rm.replace('<decision>', '<decision><p>' + 'h'.repeat(2000) + '</p>').replace('I also agree.', 'I also agree. ' + 'w'.repeat(900)));
+  out = await run('read_judgment', rmCase);
+  has(out, 'SUMMARY/HEADNOTE: hhhh');
+  has(out, '\n70. I would dismiss the appeal.\n71. I agree.\n72. I also agree. www');
+  assert.ok(out.endsWith('www [...]'), out.slice(-100));
+  assert.ok(out.length <= 6000, 'read_judgment result too long: ' + out.length);
+  hasNot(out, 'cut for length');
+  // a very short judgment is shown whole, with no separate closing block
+  source = () => reply(200, '<akomaNtoso><FRBRname value="A v B"/><judgmentBody><decision><paragraph><num>1.</num><content><p>The regulation applies.</p></content></paragraph>' +
+    '<paragraph><num>2.</num><content><p>The appeal is allowed.</p></content></paragraph></decision></judgmentBody></akomaNtoso>');
+  out = await run('read_judgment', { path: 'eat/2026/1', focus: 'regulation' });
+  assert.ok(out.endsWith(':\n1. The regulation applies.\n2. The appeal is allowed.'), out);
+  hasNot(out, 'CLOSING PARAGRAPHS');
 }
 
 // The Research prompt must carry the same rule about page version dates in the streaming and the buffered function.

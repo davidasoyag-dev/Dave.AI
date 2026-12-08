@@ -395,17 +395,29 @@ async function tReadJudgment(a, clock){
     if(t) paras.push((num ? num + ' ' : '') + t);
   }
   const focus = cleanQuery(a.focus).toLowerCase().split(' ').filter(w => w.length > 3);
-  let chosen;
-  if(focus.length){
-    const score = p => focus.reduce((n, w) => n + (p.toLowerCase().indexOf(w) !== -1 ? 1 : 0), 0);
-    const ranked = paras.map((p, i) => ({ p, i, s: score(p) })).filter(x => x.s > 0).sort((x, y) => y.s - x.s || x.i - y.i).slice(0, 14).sort((x, y) => x.i - y.i);
-    chosen = ranked.map(x => x.p);
-    if(!chosen.length) chosen = paras.slice(0, 10);
-  } else chosen = paras.slice(0, 12);
   if(!headnote && !paras.length) return 'Could not read any judgment text at ' + path + '.';
-  return name + (date ? ' (' + date + ')' : '') + ' [' + path + '] [' + courtLevel(path) + ']; ' + paras.length + ' paragraphs.\n' +
-    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n' +
-    cap(chosen.join('\n'), RESULT_CHARS - 1500);
+  const intro = name + (date ? ' (' + date + ')' : '') + ' [' + path + '] [' + courtLevel(path) + ']; ' + paras.length + ' paragraphs.\n' +
+    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n';
+  // The closing paragraphs are always kept: that is where the result is usually stated (F-20261208-3).
+  // The other paragraphs are fitted to the size limit in relevance order FIRST and only then put back in
+  // reading order; cutting after the sort always removed the latest paragraphs, i.e. the court's reasoning.
+  const clip = (p, n) => (p.length > n ? p.slice(0, n) + ' [...]' : p);
+  const tail = paras.length > 3 ? paras.slice(-3).map(p => clip(p, 400)) : [];
+  const lead = tail.length ? paras.slice(0, -3) : paras;
+  const tailText = tail.length ? '\nCLOSING PARAGRAPHS (the result is usually stated here; where several judges give judgments these may be one judge\'s view only):\n' + tail.join('\n') : '';
+  let room = Math.min(RESULT_CHARS - 1500, RESULT_CHARS - intro.length) - tailText.length;
+  let chosen = [];
+  if(focus.length && tail.length){      // a judgment of three paragraphs or fewer is simply shown whole
+    const score = p => focus.reduce((n, w) => n + (p.toLowerCase().indexOf(w) !== -1 ? 1 : 0), 0);
+    const fit = [];
+    lead.map((p, i) => ({ p: clip(p, 900), i, s: score(p) })).filter(x => x.s > 0)
+      .sort((x, y) => y.s - x.s || y.i - x.i)
+      .forEach(x => { if(x.p.length + 1 <= room){ fit.push(x); room -= x.p.length + 1; } });
+    chosen = fit.sort((x, y) => x.i - y.i).map(x => x.p);
+  }
+  // no focus words, none of them found, or a very short judgment: the opening paragraphs
+  const extract = chosen.length ? chosen.join('\n') : cap(lead.slice(0, focus.length ? 10 : 12).join('\n'), Math.max(0, room - 20));
+  return intro + extract + tailText;
 }
 
 // Approved UK official sources for the optional open-web step. BAILII is deliberately NOT here:
