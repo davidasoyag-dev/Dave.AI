@@ -142,6 +142,15 @@ body{font-family:'Space Grotesk',system-ui,sans-serif;background:var(--paper);co
     </div>
   </div>
 
+  <div class="card" id="link-card" style="display:none">
+    <h1 class="card-title" id="link-title">Confirm your email</h1>
+    <p class="card-sub" id="link-sub">Press the button below to confirm your email address and open your Dave.AI account.</p>
+
+    <div class="err-box" id="link-err" role="alert"></div>
+
+    <button class="btn" id="link-btn" type="button" onclick="doVerifyLink()">Confirm my email</button>
+  </div>
+
   <div class="card" id="setpw-card" style="display:none">
     <h1 class="card-title" id="setpw-title">Set a new password</h1>
     <p class="card-sub" id="setpw-sub">Choose a new password for your Dave.AI account. It must be at least 8 characters.</p>
@@ -184,6 +193,10 @@ const _sb = supabase.createClient(
 );
 var _fromPayment = false;
 var _settingPassword = false;
+// An emailed link of the form login.html?token_hash=...&type=... that is waiting for the person's click
+var _pendingLink = null;
+var LINK_TYPES = ['signup', 'recovery', 'invite', 'magiclink', 'email_change'];
+var LINK_EXPIRED_MSG = 'That link has expired or was already used. If you were confirming your email, your account is probably confirmed already: sign in below with the password you chose. Otherwise enter your email and use "Forgot password?".';
 
 // Password-reset and team-invite links land here: show "set new password"
 // instead of jumping straight to the dashboard.
@@ -230,6 +243,98 @@ async function doSetPassword(){
   window.location.href = 'dashboard.html';
 }
 
+// New-style emailed links (login.html?token_hash=...&type=...) are never verified on page
+// load: a mail scanner that opens the link must not use it up. The one-time token is only
+// spent when the person presses the button (doVerifyLink).
+function linkFromQuery(params){
+  var type = params.get('type') || '';
+  if(LINK_TYPES.indexOf(type) === -1) return null;
+  var tokenHash = params.get('token_hash') || '';
+  if(!/^[A-Za-z0-9_-]{16,256}$/.test(tokenHash)) return null;
+  return { token_hash: tokenHash, type: type };
+}
+
+function showLinkCard(){
+  var copy = {
+    signup:       ['Confirm your email', 'Press the button below to confirm your email address and open your Dave.AI account.', 'Confirm my email'],
+    email_change: ['Confirm your email', 'Press the button below to confirm your new email address.', 'Confirm my email'],
+    invite:       ['Welcome to Dave.AI', 'You have been invited to join your team. Press the button below to confirm your email, then choose a password.', 'Confirm my email'],
+    magiclink:    ['Sign in to Dave.AI', 'Press the button below to finish signing in.', 'Sign in to Dave.AI'],
+    recovery:     ['Reset your password', 'Press the button below, then choose a new password for your Dave.AI account.', 'Set a new password']
+  }[_pendingLink.type];
+  document.getElementById('signin-card').style.display = 'none';
+  document.getElementById('link-card').style.display = 'block';
+  document.getElementById('link-title').textContent = copy[0];
+  document.getElementById('link-sub').textContent = copy[1];
+  var btn = document.getElementById('link-btn');
+  btn.textContent = copy[2];
+  btn.focus();
+}
+
+// Back to the normal sign-in form, with a message in the card's aria-live line
+function backToSignIn(msg){
+  document.getElementById('link-card').style.display = 'none';
+  document.getElementById('signin-card').style.display = 'block';
+  var em = document.getElementById('email'); if(em) em.focus();
+  // Set the text a moment after the card is shown, so screen readers announce it
+  setTimeout(function(){
+    var cs = document.getElementById('card-sub');
+    if(cs){ cs.textContent = msg; cs.style.color = '#96620a'; }
+  }, 60);
+}
+
+async function doVerifyLink(){
+  var btn = document.getElementById('link-btn');
+  var errBox = document.getElementById('link-err');
+  if(!_pendingLink || btn.disabled) return;
+  var link = _pendingLink;
+  var label = btn.textContent;
+
+  errBox.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'One moment…';
+
+  var res;
+  try {
+    res = await _sb.auth.verifyOtp({ token_hash: link.token_hash, type: link.type });
+  } catch(e){
+    res = { data: null, error: { status: 0 } };
+  }
+  // Take the one-time token out of the address bar, whatever the outcome
+  history.replaceState({}, '', window.location.pathname);
+
+  if(!res || res.error){
+    var status = (res && res.error && res.error.status) || 0;
+    if(status >= 400 && status < 500 && status !== 429){
+      // Expired, already used or not valid: show the normal sign-in form
+      _pendingLink = null;
+      backToSignIn(LINK_EXPIRED_MSG);
+      return;
+    }
+    // Network trouble or a busy server: the link has not been used up, so they can press again
+    btn.disabled = false;
+    btn.textContent = label;
+    errBox.textContent = 'That did not go through. Please check your connection, wait a moment and press the button again.';
+    errBox.style.display = 'block';
+    return;
+  }
+
+  _pendingLink = null;
+  var hasSession = !!(res.data && res.data.session);
+  if(hasSession && (link.type === 'recovery' || link.type === 'invite')){
+    // Same "choose a password" screen the old-style reset and invite links use
+    document.getElementById('link-card').style.display = 'none';
+    showSetPassword(link.type);
+    return;
+  }
+  if(hasSession){
+    // Email confirmed and signed in: continue as a returning signed-in user does
+    window.location.href = 'dashboard.html';
+    return;
+  }
+  backToSignIn('Thank you, that is confirmed. Sign in below to continue.');
+}
+
 (function init(){
   var qs = window.location.search;
   var params = new URLSearchParams(qs);
@@ -256,12 +361,17 @@ async function doSetPassword(){
     showSetPassword(linkType);
   } else if(hp.get('error_code') || hp.get('error_description')){
     var es = document.getElementById('card-sub');
-    if(es){ es.textContent = 'That link has expired or was already used. Enter your email and use "Forgot password?" to get a new one.'; es.style.color = '#96620a'; }
+    if(es){ es.textContent = LINK_EXPIRED_MSG; es.style.color = '#96620a'; }
     history.replaceState({}, '', window.location.pathname);
+  } else {
+    // New-style emailed link (?token_hash=...&type=...): show a button, verify only on its click
+    _pendingLink = linkFromQuery(params);
+    if(_pendingLink) showLinkCard();
   }
 
   // Returning user with active Supabase session → go straight to dashboard
-  if(!_fromPayment && !_settingPassword){
+  // (not while an emailed link is waiting for its button: the person came here to use it)
+  if(!_fromPayment && !_settingPassword && !_pendingLink){
     _sb.auth.getSession().then(function(res){
       if(res.data && res.data.session && !_settingPassword){
         window.location.href = 'dashboard.html';
