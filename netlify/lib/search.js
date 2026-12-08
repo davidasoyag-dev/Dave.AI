@@ -727,7 +727,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
   const conv = agentMessages(messages);
   if(!conv.length) return '';
   const tools = toolDefs(!!(o.latestNews && braveKey));
-  const dossier = [], calcs = [], limits = [], empties = []; let used = 0, readPrimary = false;
+  const dossier = [], calcs = [], empties = []; let limits = [], used = 0, readPrimary = false;     // limits: { key, line }
   const seen = {};
   const started = new Date();
 
@@ -753,8 +753,9 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     results.forEach(r => {
       const kind = resultKind(r.u.name, r.text);
       if(kind !== 'ok'){
-        const list = kind === 'empty' ? empties : limits, line = r.u.name + ': ' + r.text.slice(0, 180).replace(/\n/g, ' ');
-        if(list.indexOf(line) === -1) list.push(line);
+        const line = r.u.name + ': ' + r.text.slice(0, 180).replace(/\n/g, ' ');
+        if(kind === 'empty'){ if(empties.indexOf(line) === -1) empties.push(line); }
+        else if(!limits.some(l => l.line === line)) limits.push({ key: r.u.name + JSON.stringify(r.u.input || {}), line });
         return;
       }
       // calculator results are short and exact: kept outside the budget, so earlier long reads cannot push them out
@@ -765,6 +766,9 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
       used += t.length;
       dossier.push(t);
     });
+    // a lookup that failed and then worked when the agent tried it again is no longer a limitation
+    // (F-20261208-10): seen holds every lookup that has worked
+    limits = limits.filter(l => seen[l.key] === undefined);
     if(clock.over()) break;
   }
   if(!dossier.length && !calcs.length) return '';
@@ -773,7 +777,7 @@ async function researchSources(messages, anthropicKey, braveKey, opts){
     ? 'RESEARCH CUT-OFF: material retrieved live on ' + cutoff + ' from legislation.gov.uk and the National Archives Find Case Law' + (tools.some(t => t.name === 'search_govuk') ? ' and approved UK official bodies' : '') + '. Anything published or changed after that is not reflected.\n'
     : 'NO PRIMARY TEXT READ (' + cutoff + '): no provision or judgment was successfully read. What follows is only search listings, contents pages, web summaries or calculations.\n';
   return head +
-    (limits.length ? 'RESEARCH LIMITATIONS (these lookups did not succeed; do not claim they were checked):\n' + limits.slice(0, 8).map(l => '- ' + l).join('\n') + '\n' : '') +
+    (limits.length ? 'RESEARCH LIMITATIONS (these lookups did not succeed; do not claim they were checked):\n' + limits.slice(0, 8).map(l => '- ' + l.line).join('\n') + '\n' : '') +
     (empties.length ? 'SEARCHES WITH NO MATCHES (the source answered but found nothing for that wording; this does not show that none exists):\n' + empties.slice(0, 6).map(l => '- ' + l).join('\n') + '\n' : '') +
     '\n' + calcs.concat(dossier).join('\n\n---\n\n');
 }

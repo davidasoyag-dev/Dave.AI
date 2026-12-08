@@ -58,14 +58,15 @@ const feed = entries => '<?xml version="1.0"?><feed xmlns="http://www.w3.org/200
 const reply = (status, body) => Promise.resolve({ ok: status === 200, status, text: () => Promise.resolve(body), json: () => Promise.resolve(body) });
 let source = () => reply(503, '');
 let plan = [];     // tool calls the stubbed research model asks for
+let rounds = 1;    // how many rounds it asks for them (the same calls each time)
 let asked = 0;
 global.fetch = url => {
   if(String(url).indexOf('api.anthropic.com') === -1) return source(String(url));
-  return reply(200, asked++ ? { content: [], stop_reason: 'end_turn' } :
+  return reply(200, asked++ >= rounds ? { content: [], stop_reason: 'end_turn' } :
     { stop_reason: 'tool_use', content: plan.map((p, i) => ({ type: 'tool_use', id: 't' + i, name: p[0], input: p[1] })) });
 };
 const run = (name, input) => s.runTool(name, input, s.makeClock(5000), 'key');
-const research = calls => { plan = calls; asked = 0; return s.researchSources([{ role: 'user', content: 'q' }], 'k', 'key', { latestNews: true }); };
+const research = (calls, n) => { plan = calls; rounds = n || 1; asked = 0; return s.researchSources([{ role: 'user', content: 'q' }], 'k', 'key', { latestNews: true }); };
 
 const LOOKUPS = [
   ['search_legislation', { query: 'redundancy' }],
@@ -233,6 +234,26 @@ async function main(){
   out = await run('read_judgment', { path: 'eat/2026/1', focus: 'regulation' });
   assert.ok(out.endsWith(':\n1. The regulation applies.\n2. The appeal is allowed.'), out);
   hasNot(out, 'CLOSING PARAGRAPHS');
+
+  // ───────── a lookup that fails once and works on the retry is not a limitation (F-20261208-10) ─────────
+  let tries = 0;
+  const s86 = ['read_legislation', { id: 'ukpga/1996/18', provision: 'section 86' }];
+  source = url => url.indexOf('/section/86/') === -1 ? reply(503, '')
+    : (tries++ ? reply(200, page('', [])) : Promise.reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+  d = await research([s86, LOOKUPS[4]], 2);                 // the research model asks for the same two lookups twice
+  assert.strictEqual(tries, 2);                             // the failure was not answered from memory
+  assert.ok(d.indexOf('RESEARCH CUT-OFF:') === 0, d);
+  has(d, 'Test Act 1996, section 86');
+  hasNot(d, 'read_legislation: Could not retrieve section 86');
+  assert.strictEqual(d.split('- search_case_law: Could not search Find Case Law').length, 2, 'a lookup that failed both times is listed once');
+  tries = 0;
+  d = await research([s86], 2);
+  has(d, 'Test Act 1996, section 86');
+  hasNot(d, 'RESEARCH LIMITATIONS');
+  // and one that never works is still listed
+  source = () => reply(503, '');
+  d = await research([s86, ['calc_arithmetic', { expression: '2+2' }]], 2);
+  has(d, '- read_legislation: Could not retrieve section 86 of ukpga/1996/18');
 }
 
 // The Research prompt must carry the same rule about page version dates in the streaming and the buffered function.
