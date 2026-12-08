@@ -468,6 +468,7 @@ button.qa{font:inherit;text-align:inherit;color:inherit;width:100%;margin:0;-web
 .an-btns .an-x{color:var(--muted);}
 .nav-scrim{display:none;}
 .view-title:focus{outline:none;}
+.msg-a-body[tabindex="-1"]:focus{outline:none;}
 .rs-mob-hist{display:none;flex-shrink:0;margin-bottom:12px;font-size:12px;}
 .rs-mob-hist summary{cursor:pointer;color:var(--blue2);font-weight:600;padding:4px 0;}
 .rs-mob-hist[open] summary{margin-bottom:6px;}
@@ -1316,6 +1317,12 @@ var AI_REFUSAL_MSG = 'Dave.AI could not help with this request. Please rephrase 
 var _aiErr = '';
 function aiOk(r){ return typeof r === 'string' && r.trim() !== '' && r.indexOf('No response received') !== 0; }
 function aiErrText(r){ return _aiErr || (typeof r === 'string' && r.trim() ? r : AI_FAIL_MSG); }
+// The red "cut off" box Draft shows, for the other features. msg is plain text (escaped here);
+// btnHtml is optional trusted HTML for a retry button. inChat: the box sits under a chat answer and
+// has no role="alert" (chat lists re-render often; the caller announces the cut-off once instead).
+function cutOffBoxHtml(msg, btnHtml, inChat){
+  return '<div'+(inChat?'':' role="alert"')+' style="font-family:var(--font);white-space:normal;font-size:12px;color:var(--red);background:rgba(224,90,80,.06);border:1px solid rgba(224,90,80,.25);border-radius:8px;padding:8px 12px;'+(inChat?'margin-top:12px':'margin-bottom:12px')+'">'+escHtml(msg)+(btnHtml?' '+btnHtml:'')+'</div>';
+}
 // One user action: { feature, requestId, prompt }. The same requestId is sent on every
 // attempt (stream + fallback + retry) so the server counts the action once.
 // `prompt` picks a server prompt within the feature (Quick Tools: 'explain' |
@@ -2132,7 +2139,10 @@ function dcDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) dcFile(e.dat
 function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
 function dcLoadPaste(){ var t=document.getElementById('dc-text'); var v=t?t.value.trim():''; if(!v){showNotice('Paste some text first.', 'alert', {id:'validate'});return;} dcDoc=v; dcName='Pasted document'; dcMsgs=[]; go('docchat'); }
 function dcReset(){ if(_dcBusy) return; dcDoc=''; dcName=''; dcMsgs=[]; go('docchat'); }
-function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyText(mdToPlain(dcMsgs['+idx+'].content),this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div></div>'; }).join(''); el.scrollTop=el.scrollHeight; }
+function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyText(mdToPlain(dcMsgs['+idx+'].content),this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div>'+(m.partial?cutOffBoxHtml('This answer was cut off before it finished. Asking again uses another AI action.','<button type="button" class="btn btn-g" style="font-size:11px;padding:5px 12px;margin-left:6px;white-space:nowrap" onclick="dcAskAgain('+idx+')"'+(_dcBusy?' disabled':'')+'>Ask again</button>',true):'')+'</div>'; }).join(''); el.scrollTop=el.scrollHeight; }
+// "Ask again" under a cut-off answer: put the stored question back in the box and send it.
+// The question is read from dcMsgs by index, never written into the HTML.
+function dcAskAgain(i){ if(_dcBusy) return; var m=dcMsgs[i], inp=document.getElementById('dci'); if(!m || !m.partial || !m.q || !inp) return; inp.value=m.q; autoGrow(inp); doDocChat(); }
 // One Ask a Doc question at a time (a second Enter would send a parallel paid request)
 var _dcBusy=false;
 async function doDocChat(){
@@ -2143,6 +2153,8 @@ async function doDocChat(){
   try{
   inp.value=''; dcMsgs.push({role:'user',content:q}); go('docchat');
   var el=document.getElementById('dcmsgs'); if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI</div><div class="msg-a-body" id="dc-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  // go() rebuilt the view and destroyed the focused question box: keep keyboard focus on the answer in progress
+  var dcs=document.getElementById('dc-streaming'); if(dcs){ dcs.tabIndex=-1; dcs.focus({preventScroll:true}); }
   var sys=null; // system prompt is set by the server (feature 'docchat')
   var dcLim=150000, dcTrunc=dcDoc.length>dcLim;
   // The document block must stay byte-identical between questions so the server can cache it
@@ -2152,7 +2164,7 @@ async function doDocChat(){
   for(var k=0;k+1<dcPrior.length;k++){
     var du=dcPrior[k], da=dcPrior[k+1];
     if(du.role==='user' && da.role==='assistant'){
-      if(da.ok!==false && !da.error && String(da.content||'').indexOf('Error: ')!==0) dcHist.push({role:'user',content:'QUESTION: '+du.content},{role:'assistant',content:String(da.content||'').slice(0,8000)});
+      if(da.ok!==false && !da.error && !da.partial && String(da.content||'').indexOf('Error: ')!==0) dcHist.push({role:'user',content:'QUESTION: '+du.content},{role:'assistant',content:String(da.content||'').slice(0,8000)});
       k++;
     }
   }
@@ -2170,8 +2182,12 @@ async function doDocChat(){
     if(a===null){ a=await callAI(sys,usr,1200,false,dcHist.length?dcHist:null,aiAct); }
     var dcOk=aiOk(a);
     if(!dcOk) a=aiErrText(a); // friendly error shown in the chat only (never saved)
+    // Cut off: drop the bracket note (renderDcChat draws the red box instead) and keep the question for "Ask again"
+    var dcPartial=dcOk && a.indexOf(AI_PARTIAL_NOTE)!==-1;
+    if(dcPartial) a=a.split(AI_PARTIAL_NOTE).join('');
     if(target)target.innerHTML=mdToHtml(a);
     dcMsgs.push({role:'assistant',content:a,ok:dcOk,error:!dcOk});
+    if(dcPartial){ dcMsgs[dcMsgs.length-1].partial=true; dcMsgs[dcMsgs.length-1].q=q; }
     if(dcTrunc && dcOk) dcMsgs[dcMsgs.length-1].content+='\n\nNote: this document is longer than '+dcLim.toLocaleString()+' characters, so only the first '+dcLim.toLocaleString()+' characters were read.';
   }catch(e){ dcMsgs.push({role:'assistant',content:'Error: '+e.message,error:true}); }
   } finally {
@@ -2180,8 +2196,11 @@ async function doDocChat(){
   }
   // Only re-render if the user is still on Ask a Doc; the answer stays in dcMsgs for when they return
   if(currentView==='docchat') go('docchat');
+  // The re-render destroyed the focused placeholder: move focus to the finished answer, unless the user has put focus somewhere else
+  var dcBodies=document.querySelectorAll('#dcmsgs .msg-a-body'), dcLa=dcBodies[dcBodies.length-1];
+  if(dcLa && document.activeElement===document.body) dcLa.focus({preventScroll:true});
   var dcLast=dcMsgs[dcMsgs.length-1];
-  announceStatus(dcLast && dcLast.role==='assistant' && !dcLast.error ? 'Ask a Doc answer ready' : 'Ask a Doc answer could not be completed');
+  announceStatus(dcLast && dcLast.role==='assistant' && !dcLast.error ? (dcLast.partial ? 'Ask a Doc answer was cut off' : 'Ask a Doc answer ready') : 'Ask a Doc answer could not be completed');
 }
 
 // ══════════════════════════════════════════════
@@ -2217,8 +2236,11 @@ async function doCompare(){
     var r=await callAIStream(sys, usr, 1600, function(text){ res.innerHTML='<div class="card"><div class="msg-a-body">'+mdToHtml(text)+'</div></div>'; }, false, null, aiAct);
     if(r===null){ r=await callAI(sys,usr,1600,false,null,aiAct); }
     var cmpOk=aiOk(r);
-    res.innerHTML='<div class="card"><div class="msg-a-body">'+mdToHtml(cmpOk?r:aiErrText(r))+'</div></div>';
-    cmpOut=cmpOk?res.innerHTML:'';
+    // Cut off: red box above what arrived instead of the bracket note at the end; never kept in cmpOut
+    var cmpPartial=cmpOk && r.indexOf(AI_PARTIAL_NOTE)!==-1;
+    if(cmpPartial) r=r.split(AI_PARTIAL_NOTE).join('');
+    res.innerHTML=(cmpPartial?cutOffBoxHtml('Cut off. Click Compare versions again (this uses another AI action).'):'')+'<div class="card"><div class="msg-a-body">'+mdToHtml(cmpOk?r:aiErrText(r))+'</div></div>';
+    cmpOut=(cmpOk && !cmpPartial)?res.innerHTML:'';
   }catch(e){ res.innerHTML='<div class="card"><div style="color:var(--red);padding:16px;font-size:12px">Error: '+escHtml(e.message)+'</div></div>'; }
   if(cmpTrunc){ res.insertAdjacentHTML('afterbegin','<div style="font-size:11px;color:#8a5a00;margin-bottom:8px">Warning: a version is longer than '+cmpLim.toLocaleString()+' characters, so only the first '+cmpLim.toLocaleString()+' characters of each were compared.</div>'); if(cmpOut) cmpOut=res.innerHTML; }
   if(btn){btn.disabled=false;btn.textContent='Compare versions';}
@@ -2250,7 +2272,11 @@ async function doQuick(inId,outId,btnId,toolId){
     var usr='<clause>\n'+stripTag(v,'clause')+'\n</clause>'; // pasted text is untrusted data
     var r=await callAIStream(null, usr, 1000, function(text){ out.innerHTML=wrap(mdToHtml(text)); }, false, null, aiAct);
     if(r===null){ r=await callAI(null,usr,1000,false,null,aiAct); }
-    out.innerHTML=wrap(mdToHtml(aiOk(r)?r:aiErrText(r)));
+    var qOk=aiOk(r);
+    // Cut off: red box above what arrived instead of the bracket note at the end
+    var qPartial=qOk && r.indexOf(AI_PARTIAL_NOTE)!==-1;
+    if(qPartial) r=r.split(AI_PARTIAL_NOTE).join('');
+    out.innerHTML=(qPartial?cutOffBoxHtml('Cut off. Click '+(o||'the button')+' again (this uses another AI action).'):'')+wrap(mdToHtml(qOk?r:aiErrText(r)));
   }catch(e){ out.innerHTML='<div style="color:var(--red);font-size:12px">Error: '+escHtml(e.message)+'</div>'; }
   if(btn){btn.disabled=false;btn.textContent=o;}
 }
@@ -2644,7 +2670,9 @@ function renderChat(){
   var el=document.getElementById('cmsgs'); if(!el)return;
   el.innerHTML=chatMsgs.map(function(m,idx){
     if(m.role==='user') return '<div class="msg-u">'+escHtml(m.content)+'</div>';
-    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(rClean(m.content), true)+'</div>'+buildFollowups(m.followups)+'</div>';
+    // A cut-off answer gets the red box and an "Ask again" button (the question is read from chatMsgs by index, never written into the HTML)
+    var cut=m.partial ? cutOffBoxHtml('This answer was cut off before it finished. It was not saved to History. Asking again uses another AI action.','<button type="button" class="btn btn-g" style="font-size:11px;padding:5px 12px;margin-left:6px;white-space:nowrap" onclick="rAskAgain('+idx+')"'+(_rBusy?' disabled':'')+'>Ask again</button>',true) : '';
+    return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(rClean(m.content), true)+'</div>'+cut+buildFollowups(m.followups)+'</div>';
   }).join('');
   el.scrollTop=el.scrollHeight;
 }
@@ -2671,6 +2699,8 @@ function copyResearch(i, btn){
 function escAttr(x){ return (x||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 // Ask a new research question programmatically
 function askResearch(q){ if(_rBusy) return; var i=document.getElementById('ri'); if(i){ i.value=q; autoGrow(i); } doR(); }
+// "Ask again" under a cut-off answer: re-send the question stored with that message
+function rAskAgain(i){ var m=chatMsgs[i]; if(m && m.partial && m.q) askResearch(m.q); }
 // Clicking a citation writes a question about it in the box. Nothing is sent until the user sends it.
 function askCite(text){
   if(!text) return;
@@ -2735,12 +2765,14 @@ async function doR(){
   go('research');
   var el=document.getElementById('cmsgs');
   if(el){el.innerHTML+='<div class="msg-a"><div class="msg-a-lbl">Dave.AI Legal Research</div><div class="msg-a-body" id="r-streaming" aria-busy="true"><div class="typing"><span></span><span></span><span></span></div></div></div>';el.scrollTop=el.scrollHeight;}
+  // go() rebuilt the view and destroyed the focused question box: keep keyboard focus on the answer in progress
+  var rs=document.getElementById('r-streaming'); if(rs){ rs.tabIndex=-1; rs.focus({preventScroll:true}); }
   var rSys=null; // system prompt is set by the server (feature 'research')
   function stripFollowups(s){ return (s||'').replace(/\n*FOLLOWUPS:[\s\S]*$/i,'').trim(); }
   // Recent conversation (last 6 entries before this question), alternating user/assistant, ~20k chars max
   var rHist=[], rPrev=chatMsgs.slice(0,-1);
-  // Error replies (and the question that got them) are not real answers: never send them as history
-  rPrev=rPrev.filter(function(m,i){ return !m.error && !(m.role==='user' && rPrev[i+1] && rPrev[i+1].error); });
+  // Error replies and cut-off answers (and the question that got them) are not real answers: never send them as history
+  rPrev=rPrev.filter(function(m,i){ return !m.error && !m.partial && !(m.role==='user' && rPrev[i+1] && (rPrev[i+1].error || rPrev[i+1].partial)); });
   rPrev.slice(-6).forEach(function(m){
     var role=m.role==='user'?'user':'assistant', c=stripFollowups(m.content);
     if(!c) return;
@@ -2759,13 +2791,16 @@ async function doR(){
     if(a===null){ a=await callAI(rSys, q, 2800, true, rHist, aiAct); }
     if(aiOk(a)){
       var rPartial=a.indexOf(AI_PARTIAL_NOTE)!==-1; // checked before FOLLOWUPS stripping
+      if(rPartial) a=a.split(AI_PARTIAL_NOTE).join(''); // renderChat draws the red box instead of the bracket note
       if(target) target.innerHTML=mdToHtml(rClean(stripFollowups(a)), true);
-      // Split out the follow-up questions
+      // Split out the follow-up questions (none for a cut-off answer: the list may be incomplete)
       var followups=[];
       var fm=a.match(/\n*FOLLOWUPS:\s*([^\n]+)\s*$/i);
-      if(fm){ followups=fm[1].split('|').map(function(s){return s.trim();}).filter(Boolean).slice(0,3); }
+      if(fm && !rPartial){ followups=fm[1].split('|').map(function(s){return s.trim();}).filter(Boolean).slice(0,3); }
       a=stripFollowups(a);
       chatMsgs.push({role:'assistant',content:a,followups:followups});
+      // Cut off: flag it and keep the question so renderChat can offer "Ask again"
+      if(rPartial){ chatMsgs[chatMsgs.length-1].partial=true; chatMsgs[chatMsgs.length-1].q=q; }
       // Auto-save to vault (without the followups line); skip cut-off answers
       if(!rPartial) noteAutoSave(addDoc({name:'Research — '+q.slice(0,50)+(q.length>50?'…':''),type:'Research',date:new Date().toLocaleDateString('en-GB'),content:'Q: '+q+'\n\nA: '+a}), 'This research answer');
     } else {
@@ -2778,8 +2813,11 @@ async function doR(){
   }
   // Only re-render if the user is still on Research; the answer stays in chatMsgs for when they return
   if(currentView==='research') go('research');
+  // The re-render destroyed the focused placeholder: move focus to the finished answer, unless the user has put focus somewhere else
+  var rBodies=document.querySelectorAll('#cmsgs .msg-a-body'), rLa=rBodies[rBodies.length-1];
+  if(rLa && document.activeElement===document.body) rLa.focus({preventScroll:true});
   var rLast=chatMsgs[chatMsgs.length-1];
-  announceStatus(rLast && rLast.role==='assistant' && !rLast.error ? 'Research answer ready' : 'Research answer could not be completed');
+  announceStatus(rLast && rLast.role==='assistant' && !rLast.error ? (rLast.partial ? 'Research answer was cut off' : 'Research answer ready') : 'Research answer could not be completed');
 }
 
 // ══════════════════════════════════════════════
