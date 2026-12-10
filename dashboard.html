@@ -427,6 +427,9 @@ textarea.chat-inp{resize:none;line-height:1.45;max-height:200px;overflow-y:auto;
 .conf-note a{color:var(--blue2);text-decoration:underline;}
 /* F-20261206-7: on phones the Draft output comes right after the form, tips last. F-20261206-20: screen-reader-only text */
 @media screen and (max-width:768px){.draft-grid>.draft-left{display:contents;}.draft-grid .draft-tips{order:3;}}
+/* F-20261210-14: the length note above the Draft result shows only while a draft is generating or shown (browsers without :has keep it hidden; the note under the type select always shows) */
+.draft-len-top{display:none;}
+.draft-right:has(#dout .typing,#dout .msg-a-body) .draft-len-top{display:block;}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
 
 /* ── Responsive ── */
@@ -857,7 +860,7 @@ function applyTrialState(forceExpired){
     var tp = document.getElementById('teo-plans');
     if(tp) tp.innerHTML = teoPlans.map(function(p){
       return '<div class="ms-plan'+(p.popular?' popular':'')+'" style="text-align:left">'
-        +(p.popular?'<div class="ms-popular-tag">MOST POPULAR</div>':'')
+        +(p.popular?'<div class="ms-popular-tag">FOR TEAMS</div>':'')
         +'<div class="ms-plan-name">'+p.name+'</div>'
         +'<div class="ms-plan-price">'+p.price+'<sub>/mo</sub></div>'
         +'<div class="ms-plan-users">'+p.users+'</div>'
@@ -1871,7 +1874,7 @@ function vDash(){
         '<button class="ms-plan-btn" onclick="goToCheckout(\'starter\')">Select Starter</button>' +
       '</div>' +
       '<div class="ms-plan popular">' +
-        '<div class="ms-popular-tag">Most popular</div>' +
+        '<div class="ms-popular-tag">For teams of 2–5</div>' +
         '<div class="ms-plan-name">Pro</div>' +
         '<div class="ms-plan-price">£149<sub>/mo</sub></div>' +
         '<div class="ms-plan-users">Up to 5 users · Fair use: 300 AI actions per user/month (max 100/day)</div>' +
@@ -1929,6 +1932,8 @@ function vDash(){
 // and shown again when the user comes back (F-20261015-11).
 var draftForm={type:'',prompt:''}, _dBusy=false;
 var DRAFT_TYPES=['Mutual NDA','One-way NDA','Employment Contract','Freelance / Services Agreement','Settlement Agreement','Lease Agreement','Shareholder Agreement','Letter Before Action','Terms and Conditions','Privacy Policy'];
+// F-20261210-14: say up front that Draft writes a short-form document (matches the length rules in the server's Draft prompt)
+var DRAFT_LEN_NOTE='Short-form first draft: up to about 1,600 words (letters and NDAs about 600–900). Any standard provisions left out are listed in a drafting note at the end.';
 function draftOutHtml(){
   if(_dBusy) return '<div class="typing"><span></span><span></span><span></span></div>';
   if(window._lastDraftText) return '<div class="msg-a-body">'+mdToHtml(window._lastDraftText)+'</div>';
@@ -1948,13 +1953,14 @@ function vDraft(){
       '<div class="no-print draft-left">' +
         '<div class="card" style="margin-bottom:14px">' +
           confNoticeHtml() +
-          '<div class="field"><label for="dt">Document type</label><select class="inp" id="dt" onchange="draftForm.type=this.value">'+DRAFT_TYPES.map(function(t){ return '<option'+(t===draftForm.type?' selected':'')+'>'+escHtml(t)+'</option>'; }).join('')+'</select></div>' +
+          '<div class="field"><label for="dt">Document type</label><select class="inp" id="dt" aria-describedby="dt-len" onchange="draftForm.type=this.value">'+DRAFT_TYPES.map(function(t){ return '<option'+(t===draftForm.type?' selected':'')+'>'+escHtml(t)+'</option>'; }).join('')+'</select><div id="dt-len" style="font-size:11px;color:var(--muted);line-height:1.5;margin-top:6px">'+DRAFT_LEN_NOTE+'</div></div>' +
           '<div class="field"><label for="dp">Requirements</label><textarea class="inp" id="dp" rows="6" oninput="draftForm.prompt=this.value" placeholder="e.g. Mutual NDA between [Party A Ltd] and [Party B Ltd]. 24 month term. English law. Include non-solicitation clause…">'+escHtml(draftForm.prompt)+'</textarea></div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:10px"><button class="btn btn-p" onclick="doDraft()" id="dbtn" style="white-space:nowrap"'+(_dBusy?' disabled':'')+'>'+(_dBusy?'Generating…':'Generate document')+'</button><button class="btn btn-g" onclick="document.getElementById(\'dp\').value=\'\';draftForm.prompt=\'\'">Clear</button><button class="btn btn-g" onclick="draftExample()">Try an example</button></div>' +
         '</div>' +
         '<div class="card draft-tips" style="background:rgba(79,114,196,.04);border-color:rgba(79,114,196,.12)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:10px;letter-spacing:.04em">Drafting tips</div><ul style="list-style:none;font-size:11px;color:var(--muted);line-height:1.9;padding:0"><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Use placeholders for parties, e.g. [Client Ltd] (company no. [●]), unless your firm has approved Dave.AI</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Specify the governing law (default: English law)</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Mention key terms: duration, payment, termination</li><li style="display:flex;gap:8px"><span style="color:var(--blue2);flex-shrink:0">—</span>Add any special clauses you need</li></ul></div>' +
       '</div>' +
-      '<div>' +
+      '<div class="draft-right">' +
+        '<div class="draft-len-top no-print" style="font-size:11px;color:var(--muted);line-height:1.5;margin-bottom:8px">'+DRAFT_LEN_NOTE+'</div>' +
         '<div style="position:relative"><div class="ai-out" id="dout" aria-live="polite" style="min-height:360px">'+draftOutHtml()+'</div><div style="position:absolute;top:10px;right:10px"><button class="btn btn-g" style="font-size:11px;padding:6px 11px" onclick="if(window._lastDraftText){copyText(mdToPlain(window._lastDraftText),this);}else{showNotice(\'Generate a draft first.\', \'alert\', {id:\'validate\'});}">Copy</button></div></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn btn-g" style="font-size:11px" onclick="saveDoc()" id="dbtn-save"'+(saveLbl==='Save to History'?'':' disabled')+'>'+saveLbl+'</button><button class="btn btn-g" style="font-size:11px" onclick="dlDoc()">Download .txt</button><button class="btn btn-g" style="font-size:11px" onclick="dlDocWord()">Download .doc (Word)</button></div>' +
         '<div id="draft-refine" style="display:'+(hasDraft&&!_dBusy?'block':'none')+';margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:600;color:var(--blue2);margin-bottom:8px;letter-spacing:.04em">Refine this draft</div>'+confNoticeHtml()+'<div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dref" rows="2" aria-label="Refine this draft" placeholder="e.g. add a 6-month non-compete · make clause 4 stronger · shorten it" oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doRefineDraft();}"></textarea><button class="btn btn-p" onclick="doRefineDraft()" id="drefbtn" style="white-space:nowrap">Refine</button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>' +
