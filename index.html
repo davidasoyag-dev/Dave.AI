@@ -382,8 +382,13 @@ body{background:#fff;font-family:var(--sans);overflow-x:hidden;color:var(--text)
   .banner{padding:1.75rem;}
   .how-card{padding:1.5rem;}
   .feat-card,.benefit{padding:1.5rem;}
-  .btn-ghost-nav{display:none;}
+  .nav{gap:12px;}
+  .nav-btns{gap:6px;}
+  .btn-ghost-nav{padding:8px 10px;font-size:13px;}
+  .btn-solid-nav{padding:8px 12px;font-size:13px;}
 }
+.nav-cta-short{display:none;}
+@media(max-width:399px){.nav-cta-long{display:none;}.nav-cta-short{display:inline;}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}.reveal{opacity:1!important;transform:none!important;}html{scroll-behavior:auto;}.hero-title .w,.hero-badge,.hero-sub,.hero-btns,.trust-row{opacity:1!important;transform:none!important;filter:none!important;}}
 
 
@@ -506,7 +511,7 @@ body{background:#fff;font-family:var(--sans);overflow-x:hidden;color:var(--text)
   </div>
   <div class="nav-btns">
     <button class="btn-ghost-nav" onclick="showSignupLogin()">Sign in</button>
-    <button class="btn-solid-nav" onclick="openSignup()">Start free trial</button>
+    <button class="btn-solid-nav" onclick="openSignup()" aria-label="Start free trial"><span class="nav-cta-long">Start free trial</span><span class="nav-cta-short">Free trial</span></button>
   </div>
 </nav>
 
@@ -727,7 +732,7 @@ body{background:#fff;font-family:var(--sans);overflow-x:hidden;color:var(--text)
       </div>
       <div class="reveal d2">
         <div class="price-card featured">
-          <div class="price-popular">Most Popular</div>
+          <div class="price-popular">For teams of 2–5</div>
           <p class="price-name">Pro</p>
           <p class="price-amount"><sup>£</sup>149</p>
           <p class="price-period">per month · up to 5 users</p>
@@ -1230,7 +1235,7 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
 .su-pc:hover{border-color:#4f72c4;background:#f6f8fc;}
 .su-pc:focus-visible{outline:3px solid #3558a8;outline-offset:2px;}
 .su-pc.sel{border-color:#3558a8;background:#eef3fc;box-shadow:0 0 0 3px rgba(53,88,168,.12);}
-.su-pc.popular::after{content:'Popular';position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:#3558a8;color:#fff;font-size:9px;font-weight:700;padding:2px 9px;border-radius:20px;letter-spacing:.04em;}
+.su-pc.popular::after{content:'Teams';position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:#3558a8;color:#fff;font-size:9px;font-weight:700;padding:2px 9px;border-radius:20px;letter-spacing:.04em;}
 .su-pc-radio{position:absolute;top:11px;right:11px;width:16px;height:16px;border-radius:50%;border:1.5px solid #b9c6e0;display:flex;align-items:center;justify-content:center;transition:all .2s;}
 .su-pc.sel .su-pc-radio{background:#3558a8;border-color:#3558a8;}
 .su-pc-name{font-family:'Syne',sans-serif;font-size:13px;font-weight:700;color:#0f1f3d;margin-bottom:3px;}
@@ -1358,6 +1363,7 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
         </div>
         <button class="su-btn" id="su-s1-btn" onclick="suGoStep(2)" style="margin-top:8px">Continue <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>
         <p class="su-footnote">All plans include a 14-day free trial · No credit card required</p>
+        <p class="su-footnote" style="margin-top:12px">Already have an account? <a href="#" onclick="showSignupLogin();return false;">Sign in</a></p>
       </div>
 
       <!-- Step 2: Account details -->
@@ -1378,14 +1384,15 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
         <div class="su-field"><label class="su-label" for="su-firm">Firm / organisation</label><input class="su-input" type="text" id="su-firm" placeholder="Smith &amp; Associates LLP" autocomplete="organization"/></div>
         <div class="su-field">
           <label class="su-label" for="su-pass">Password</label>
-          <div class="su-pass-wrap"><input class="su-input" type="password" id="su-pass" placeholder="Create a password" autocomplete="new-password" oninput="suStrength(this.value);suValidate()"/><button class="su-eye" onclick="suToggleEye()" type="button" id="su-eye-btn" aria-label="Show or hide password"><svg id="su-eye-ico" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <div class="su-pass-wrap"><input class="su-input" type="password" id="su-pass" placeholder="Create a password" autocomplete="new-password" aria-describedby="su-str-lbl" oninput="suStrength(this.value);suValidate()"/><button class="su-eye" onclick="suToggleEye()" type="button" id="su-eye-btn" aria-label="Show or hide password"><svg id="su-eye-ico" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
           <div class="su-str-bar" style="margin-top:6px"><div class="su-str-seg" id="su-ss1"></div><div class="su-str-seg" id="su-ss2"></div><div class="su-str-seg" id="su-ss3"></div><div class="su-str-seg" id="su-ss4"></div></div>
-          <div class="su-str-txt" id="su-str-lbl">Minimum 8 characters</div>
+          <div class="su-str-txt" id="su-str-lbl" aria-live="polite">At least 8 characters</div>
         </div>
         <div class="su-check-row" onclick="suToggleTerms()"><div class="su-checkbox" id="su-terms" role="checkbox" tabindex="0" aria-checked="false" aria-labelledby="su-terms-lbl" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();suToggleTerms();}"></div><div class="su-check-text" id="su-terms-lbl">I agree to Dave.AI's <a href="terms.html" target="_blank" rel="noopener" onclick="event.stopPropagation()">Terms of Service</a> and <a href="privacy.html" target="_blank" rel="noopener" onclick="event.stopPropagation()">Privacy Policy</a>. My documents will not be used to train AI models.</div></div>
         <button class="su-btn" id="su-s2-btn" onclick="suSignUp()" disabled>Start my 14-day free trial →</button>
         <div id="su-s2-err" role="alert" style="display:none;font-size:12px;color:#b3261e;text-align:center;margin-top:8px;padding:8px 12px;background:rgba(224,90,80,0.07);border-radius:8px;border:1px solid rgba(224,90,80,0.18)"></div>
         <button class="su-btn-ghost" onclick="suGoStep(1)">← Back to plans</button>
+        <p class="su-footnote" style="margin-top:12px">Already have an account? <a href="#" onclick="showSignupLogin();return false;">Sign in</a></p>
         <p class="su-footnote">No credit card required · Cancel anytime · Designed with UK GDPR in mind</p>
       </div>
 
@@ -1519,6 +1526,7 @@ function openSignup(plan) {
     if(!el) return;
     el.value = '';
   });
+  suStrength('');
   // Every trial is identical, so go straight to account details (Pro preselected);
   // "Change plan" still opens the plan picker.
   suGoStep(2);
@@ -1641,14 +1649,19 @@ function suSetSteps(active){
 
 function suStrength(v){
   ['su-ss1','su-ss2','su-ss3','su-ss4'].forEach(function(id){ document.getElementById(id).className='su-str-seg'; });
-  var score=0;
-  if(v.length>=8)score++; if(/[A-Z]/.test(v))score++; if(/[0-9]/.test(v))score++; if(/[^A-Za-z0-9]/.test(v))score++;
-  var cls=score<=1?'w':score<=2?'m':'s';
-  var lbls=['','Too short','Weak','Good','Strong']; var cols=['','#c0392b','#96620a','#237a3c','#237a3c'];
-  for(var i=0;i<score;i++) document.getElementById('su-ss'+(i+1)).classList.add(cls);
   var lbl=document.getElementById('su-str-lbl');
-  lbl.textContent=v.length===0?'Minimum 8 characters':(lbls[score]||'Strong');
-  lbl.style.color=v.length===0?'':''+cols[score];
+  // The only rule (suValidate) is 8+ characters; the extras just make it stronger
+  if(v.length<8){
+    lbl.textContent = v.length===0 ? 'At least 8 characters' : (8-v.length)+' more character'+(8-v.length===1?'':'s')+' needed (at least 8)';
+    lbl.style.color = v.length ? '#96620a' : '';
+    return;
+  }
+  var score=1;
+  if(/[A-Z]/.test(v))score++; if(/[0-9]/.test(v))score++; if(/[^A-Za-z0-9]/.test(v))score++;
+  var cls=score<=1?'m':'s';
+  for(var i=0;i<score;i++) document.getElementById('su-ss'+(i+1)).classList.add(cls);
+  lbl.textContent = score===1 ? 'OK. A capital, number or symbol makes it stronger' : score===2 ? 'Good' : 'Strong';
+  lbl.style.color = score===1 ? '#96620a' : '#237a3c';
 }
 
 function suToggleTerms(){
@@ -1809,13 +1822,16 @@ async function landingLogin(){
   }
 
   var meta = result.data.user.user_metadata || {};
+  // Newer signups only store `plan`; fill the display labels from it (the dashboard
+  // replaces all of these with the server profile once it loads)
+  var sp = (meta.plan && Object.prototype.hasOwnProperty.call(suPlans, meta.plan)) ? suPlans[meta.plan] : null;
   localStorage.setItem('dave_session', JSON.stringify({
     email: email,
     firstName: meta.firstName||'', lastName: meta.lastName||'',
     firm: meta.firm||'', plan: meta.plan||'pro',
-    planName: meta.planName||'Pro Plan', planPrice: meta.planPrice||'£149/mo',
-    planUsers: meta.planUsers||'up to 5 users',
-    planActive: meta.planActive||false, trialStart: meta.trialStart||new Date().toISOString()
+    planName: meta.planName||(sp&&sp.name)||'Pro Plan', planPrice: meta.planPrice||(sp&&sp.price)||'£149/mo',
+    planUsers: meta.planUsers||(sp&&sp.users)||'up to 5 users',
+    planActive: meta.planActive||false, trialStart: meta.trialStart||result.data.user.created_at||new Date().toISOString()
   }));
   window.location.href = 'dashboard.html';
 }
@@ -1836,11 +1852,11 @@ async function suSignUp(){
   errEl.style.background = 'rgba(224,90,80,0.07)';
   errEl.style.borderColor = 'rgba(224,90,80,0.18)';
 
+  // Signup metadata is browser-controlled: send only what handle_new_user() reads
+  // (names, firm, and the chosen plan). Plan status and trial dates come from the server.
   var meta = {
     firstName: first, lastName: last, firm: firm,
-    plan: suCurPlan, planName: suPlans[suCurPlan].name,
-    planPrice: suPlans[suCurPlan].price, planUsers: suPlans[suCurPlan].users,
-    planActive: false, trialStart: new Date().toISOString()
+    plan: suCurPlan
   };
 
   var result;
@@ -1855,9 +1871,22 @@ async function suSignUp(){
     // With email confirmation on, an existing email returns a user with no identities
     : !!(result.data && result.data.user && result.data.user.identities && result.data.user.identities.length === 0);
   if(result.error || already){
-    errEl.textContent = already
-      ? 'An account with this email already exists. Sign in instead.'
-      : (captchaMessage(result.error) || result.error.message || 'Could not create your account. Please try again.');
+    if(already){
+      errEl.textContent = 'An account with this email already exists. ';
+      var siBtn = document.createElement('button');
+      siBtn.type = 'button';
+      siBtn.textContent = 'Sign in instead';
+      siBtn.style.cssText = 'background:none;border:none;padding:0;color:#1a4fb8;text-decoration:underline;cursor:pointer;font:inherit';
+      siBtn.onclick = function(){
+        showSignupLogin(); // clears the login fields, so fill the email in afterwards
+        var le = document.getElementById('li-email');
+        if(le) le.value = email;
+        setTimeout(function(){ var lp = document.getElementById('li-pass'); if(lp) lp.focus(); }, 0);
+      };
+      errEl.appendChild(siBtn);
+    } else {
+      errEl.textContent = captchaMessage(result.error) || result.error.message || 'Could not create your account. Please try again.';
+    }
     errEl.style.display = 'block';
     btn.textContent = 'Start my 14-day free trial →';
     suValidate();
@@ -1873,7 +1902,11 @@ async function suSignUp(){
     } catch(e){}
   }
 
-  localStorage.setItem('dave_session', JSON.stringify(Object.assign({email: email}, meta)));
+  // Local display cache only (the dashboard takes plan and trial from the server profile)
+  localStorage.setItem('dave_session', JSON.stringify(Object.assign({email: email}, meta, {
+    planName: suPlans[suCurPlan].name, planPrice: suPlans[suCurPlan].price,
+    planUsers: suPlans[suCurPlan].users, planActive: false, trialStart: new Date().toISOString()
+  })));
 
   // Send welcome email to new user
   try {
