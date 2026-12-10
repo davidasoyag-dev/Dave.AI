@@ -2319,7 +2319,7 @@ function vReview(){
         confNoticeHtml() +
         '<div class="tabs"><button class="tab on" onclick="rvTab(\'upload\',this)">Upload file</button><button class="tab" onclick="rvTab(\'paste\',this)">Paste text</button></div>' +
         '<div id="rv-upload"><div class="upload-zone" role="button" tabindex="0" aria-label="Upload a contract (PDF, DOCX or TXT)" onkeydown="uzKey(event,\'rv-file\')" onclick="document.getElementById(\'rv-file\').click()" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="rvDrop(event)"><div class="upload-icon"><svg width="22" height="22" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div><div style="font-size:13px;font-weight:500;margin-bottom:4px">Drop your contract here</div><div style="font-size:11px;color:var(--muted)">or click to browse · PDF, DOCX, TXT</div><input type="file" id="rv-file" style="display:none" accept=".txt,.pdf,.docx" onchange="rvFileSelect(this)"/></div><div id="rv-fname" style="display:none;margin-top:10px;padding:9px 12px;background:var(--card2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--blue2)"></div></div>' +
-        '<div id="rv-paste" style="display:none"><textarea class="inp" id="rv-text" aria-label="Contract text to review" rows="8" placeholder="Paste the contract text here…"></textarea></div>' +
+        '<div id="rv-paste" style="display:none"><textarea class="inp" id="rv-text" aria-label="Contract text to review" rows="8" placeholder="Paste the contract text here…" oninput="if(this.value.trim())rvStaleOut(\'the pasted text\')"></textarea></div>' +
         '<button class="btn btn-p" style="margin-top:14px;width:100%" onclick="doReview()" id="rvbtn"'+(_rvBusy?' disabled':'')+'>'+(_rvBusy?'Analysing…':'Analyse document')+'</button>' +
         '<button class="btn btn-g" style="margin-top:8px;width:100%;justify-content:center" onclick="rvExample()">Try a sample contract</button>' +
       '</div></div>' +
@@ -2335,6 +2335,20 @@ function rvExample(){
   var tabs=document.querySelectorAll('#main .tabs .tab');
   if(tabs[1]) rvTab('paste', tabs[1]);
   var t=document.getElementById('rv-text'); if(t){ t.value=RV_SAMPLE; t.focus(); }
+  rvStaleOut('the sample contract');
+}
+// A new upload, paste or sample takes the previous result off screen, so its
+// risks are never shown beside a different contract (F-20261210-12). Only acts
+// while a finished result card is shown (not while busy, not on every keystroke).
+// window._lastReview is kept on purpose: its Copy/Download/.ics/CSV buttons go
+// with the card, and coming back to Review (which starts with an empty input)
+// still shows the last finished review, now headed with its document name.
+function rvStaleOut(label){
+  var o=document.getElementById('rv-res');
+  if(!o || _rvBusy || !o.querySelector('#rv-card')) return;
+  var L=window._lastReview;
+  var inHist=!!(L && docs.some(function(x){ return x && x.type==='Review' && x.name===L.name; }));
+  o.innerHTML='<div class="card" style="height:100%"><div style="color:var(--dim);font-size:12px;text-align:center;padding:60px 20px">Ready to review '+escHtml(label)+'. Click Analyse document.'+(inHist?' Your previous review is in History.':'')+'</div></div>';
 }
 function rvDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) rvLoad(e.dataTransfer.files[0]); }
 function rvFileSelect(inp){ if(inp.files[0]) rvLoad(inp.files[0]); }
@@ -2496,6 +2510,7 @@ function rvLoad(f){
       if(rvFileText){ fn.textContent = f.name + ' · ' + rvFileText.length.toLocaleString() + ' characters read'; }
       else { fn.textContent = f.name + ' · no text found (is it a scanned image?)'; }
     }
+    if(rvFileText && fn && document.body.contains(fn)) rvStaleOut(String(f.name||'') || 'the uploaded file'); // still on the same Review screen
   }).catch(function(err){
     rvFileText = '';
     if(fn){ fn.textContent = fileErrMsg(err) || 'Could not read ' + f.name + '. Try a TXT, PDF or .docx file, or paste the text instead.'; }
@@ -2587,8 +2602,14 @@ function parseReviewJSON(raw){
 // Result card for a finished review (also shown again when the user comes back to Review)
 function rvCardHtml(L){
   var d=L.d||{};
-  return (L.trunc?RV_TRUNC_NOTE:'')+'<div class="card">' +
-    '<div style="font-size:13px;font-weight:600;margin-bottom:14px">Analysis complete</div>' +
+  // Head the result with the document it is about (F-20261210-12). L.name is
+  // 'Review — <file name or start of pasted text> — <date>' (the History name).
+  var rvDt=String(L.date||''), rvNm=String(L.name||'').replace(/^Review —\s*/,'');
+  if(rvDt && rvNm===rvDt) rvNm='';
+  else if(rvDt && rvNm.slice(-(rvDt.length+3))===' — '+rvDt) rvNm=rvNm.slice(0,-(rvDt.length+3));
+  return (L.trunc?RV_TRUNC_NOTE:'')+'<div class="card" id="rv-card">' +
+    '<div style="font-size:13px;font-weight:600;overflow-wrap:anywhere'+(rvDt?'':';margin-bottom:14px')+'">'+(rvNm?'Review: '+escHtml(rvNm):'Review')+'</div>' +
+    (rvDt?'<div style="font-size:11px;color:var(--muted);margin-bottom:14px">'+escHtml(rvDt)+'</div>':'') +
     '<div style="font-size:12px;color:var(--muted);line-height:1.65;padding:12px;background:var(--card2);border-radius:9px;margin-bottom:16px">'+escHtml(d.summary)+'</div>' +
     '<div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:10px">Risk flags</div>' +
     (Array.isArray(d.risks)?d.risks:[]).map(function(r){r=r||{};var lv=String(r.level||'').toLowerCase();if(lv!=='high'&&lv!=='medium'&&lv!=='low')lv='medium';var col=lv==='high'?'#b42318':lv==='medium'?'#8a5a00':'#1e6b34';return '<div class="risk risk-'+(lv==='high'?'h':lv==='medium'?'m':'l')+'"><div class="risk-ttl"><span style="color:'+col+';font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-right:6px">'+lv+'</span>'+escHtml(r.title)+'</div>'+(r.clause&&String(r.clause).trim()?'<div class="risk-det" style="font-style:italic;margin-bottom:3px">Clause: '+escHtml(r.clause)+'</div>':'')+'<div class="risk-det">'+escHtml(r.detail)+'</div></div>';}).join('') +
@@ -2603,6 +2624,7 @@ async function doReview(){
   var rvPaste = document.getElementById('rv-paste');
   var rvPasted = !!(rvPaste && rvPaste.style.display !== 'none');
   var text = rvPasted ? (document.getElementById('rv-text')?document.getElementById('rv-text').value:'') : rvFileText;
+  var rvSrcName = rvFileName; // name of the file analysed, even if another is picked while this runs
   if(!text.trim()){ showNotice('Please upload or paste a contract first.', 'alert', {id:'validate'}); return; }
   if(_rvBusy) return;
   if(!checkUsageLimit('review')) return; // AI actions count toward the plan limit
@@ -2631,7 +2653,7 @@ async function doReview(){
     // left the Review screen is still kept in History.
     // Name it after the file (or the start of the pasted text) so reviews can be told apart in History
     var rvDate=new Date().toLocaleDateString('en-GB');
-    var rvLabel=rvPasted ? text.replace(/\s+/g,' ').trim().slice(0,40) : rvFileName;
+    var rvLabel=rvPasted ? text.replace(/\s+/g,' ').trim().slice(0,40) : rvSrcName;
     var rvName='Review — '+(rvLabel ? rvLabel+' — ' : '')+rvDate;
     noteAutoSave(addDoc({name:rvName,type:'Review',date:rvDate,content:JSON.stringify(d)}), 'This review');
     window._lastReview={name:rvName,date:rvDate,d:d,trunc:rvTrunc};
