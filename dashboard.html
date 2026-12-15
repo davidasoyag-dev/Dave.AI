@@ -1990,10 +1990,11 @@ async function doDraft(){
     var started = false, aiAct = aiAction('draft');
     var r = await callAIStream(sys, usr, 4000, function(text){
       var o=document.getElementById('dout'); if(!o) return; // Draft view not on screen
-      var t=document.getElementById('d-streaming');
-      if(!t){ o.innerHTML='<div class="msg-a-body" id="d-streaming"></div>'; t=document.getElementById('d-streaming'); }
-      if(t) t.innerHTML=mdToHtml(text);
-      o.scrollTop=o.scrollHeight;
+      followStream(o, function(){
+        var t=document.getElementById('d-streaming');
+        if(!t){ o.innerHTML='<div class="msg-a-body" id="d-streaming"></div>'; t=document.getElementById('d-streaming'); }
+        if(t) t.innerHTML=mdToHtml(text);
+      });
     }, false, null, aiAct);
     if(r === null){
       // Streaming unavailable — fall back to the standard request
@@ -2019,6 +2020,7 @@ async function doDraft(){
       out.innerHTML='<div class="msg-a-body">'+mdToHtml(aiErrText(r))+'</div>';
     }
   }catch(e){ _dBusy=false; out=document.getElementById('dout')||out; btn=document.getElementById('dbtn')||btn; out.textContent='Error: '+e.message; }
+  out.scrollTop=0; // finished: open at the start (a cut-off notice is at the top too)
   _dBusy=false;
   btn.disabled=false; btn.innerHTML='Generate document';
 }
@@ -2053,6 +2055,23 @@ function scrollToResult(id){
   var o=document.getElementById(id); if(!o) return;
   var calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
   o.scrollIntoView({behavior:calm?'auto':'smooth',block:'start'});
+}
+// F-20261215-33: run one streaming update and keep the end in view only while the user is at the end.
+// Measured before the update. Any scroll up since the last update stops it; scrolling back to the end resumes it.
+function followStream(el, update){
+  var gap=el.scrollHeight-el.scrollTop-el.clientHeight;
+  var stick=gap<2 || (gap<60 && !(el.scrollTop<el._endTop-1));
+  update();
+  if(stick){ el.scrollTop=el.scrollHeight; el._endTop=el.scrollTop; }
+}
+// F-20261215-33: put the latest question, and the start of its answer, at the top of a chat box.
+// A cut-off answer opens at its end instead, so the red box with "Ask again" is seen.
+function showLatestQ(el, last){
+  if(last && last.partial){ el.scrollTop=el.scrollHeight; return; }
+  var us=el.querySelectorAll('.msg-u'), u=us[us.length-1]; if(!u) return;
+  var top=u.getBoundingClientRect().top, a=u.nextElementSibling;
+  if(a) top=Math.max(top, a.getBoundingClientRect().top-el.clientHeight/2); // very long question: still show where the answer starts
+  el.scrollTop+=top-el.getBoundingClientRect().top;
 }
 // F-20261206-20: one screen-reader announcement (no visible toast) via the existing status region
 function announceStatus(msg){
@@ -2109,7 +2128,7 @@ async function doRefineDraft(){
   out.innerHTML='<div class="typing"><span></span><span></span><span></span></div>';
   try{
     var started=false, aiAct=aiAction('refine');
-    var r=await callAIStream(sys, usr, 4000, function(text){ var o=document.getElementById('dout'); if(!o) return; var t=document.getElementById('d-streaming'); if(!t){o.innerHTML='<div class="msg-a-body" id="d-streaming"></div>';t=document.getElementById('d-streaming');} if(t)t.innerHTML=mdToHtml(text); o.scrollTop=o.scrollHeight; }, false, null, aiAct);
+    var r=await callAIStream(sys, usr, 4000, function(text){ var o=document.getElementById('dout'); if(!o) return; followStream(o, function(){ var t=document.getElementById('d-streaming'); if(!t){o.innerHTML='<div class="msg-a-body" id="d-streaming"></div>';t=document.getElementById('d-streaming');} if(t)t.innerHTML=mdToHtml(text); }); }, false, null, aiAct);
     if(r===null){ r=await callAI(sys,usr,4000,false,null,aiAct); }
     _dBusy=false;
     // The user may have left the Draft view and come back meanwhile
@@ -2127,6 +2146,7 @@ async function doRefineDraft(){
       refineFailed(out, cur, aiErrText(r));
     }
   }catch(e){ _dBusy=false; out=document.getElementById('dout')||out; refineFailed(out, cur, 'Error: '+e.message); }
+  if(out) out.scrollTop=0; // finished: open at the start (a "Refine didn't work" notice is at the top too)
   _dBusy=false;
   if(btn){btn.disabled=false;btn.textContent='Refine';}
   gb=document.getElementById('dbtn'); if(gb) gb.disabled=false;
@@ -2157,7 +2177,7 @@ function dcDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) dcFile(e.dat
 function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
 function dcLoadPaste(){ var t=document.getElementById('dc-text'); var v=t?t.value.trim():''; if(!v){showNotice('Paste some text first.', 'alert', {id:'validate'});return;} dcDoc=v; dcName='Pasted document'; dcMsgs=[]; go('docchat'); }
 function dcReset(){ if(_dcBusy) return; dcDoc=''; dcName=''; dcMsgs=[]; go('docchat'); }
-function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyDc('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div>'+(m.partial?cutOffBoxHtml('This answer was cut off before it finished. Asking again uses another AI action.','<button type="button" class="btn btn-g" style="font-size:11px;padding:5px 12px;margin-left:6px;white-space:nowrap" onclick="dcAskAgain('+idx+')"'+(_dcBusy?' disabled':'')+'>Ask again</button>',true):'')+'</div>'; }).join(''); el.scrollTop=el.scrollHeight; }
+function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyDc('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div>'+(m.partial?cutOffBoxHtml('This answer was cut off before it finished. Asking again uses another AI action.','<button type="button" class="btn btn-g" style="font-size:11px;padding:5px 12px;margin-left:6px;white-space:nowrap" onclick="dcAskAgain('+idx+')"'+(_dcBusy?' disabled':'')+'>Ask again</button>',true):'')+'</div>'; }).join(''); showLatestQ(el, dcMsgs[dcMsgs.length-1]); }
 function copyDc(i, btn){ var m=dcMsgs[i]; if(!m) return; copyText(mdToPlain(m.content) + (m.partial ? CUT_OFF_COPY_NOTE : ''), btn); }
 // "Ask again" under a cut-off answer: put the stored question back in the box and send it.
 // The question is read from dcMsgs by index, never written into the HTML.
@@ -2197,7 +2217,7 @@ async function doDocChat(){
   try{
     var target=document.getElementById('dc-streaming');
     var aiAct=aiAction('docchat');
-    var a=await callAIStream(sys, usr, 1200, function(text){ if(target){target.innerHTML=mdToHtml(text); if(el)el.scrollTop=el.scrollHeight;} }, false, dcHist.length?dcHist:null, aiAct);
+    var a=await callAIStream(sys, usr, 1200, function(text){ if(target&&el) followStream(el, function(){ target.innerHTML=mdToHtml(text); }); }, false, dcHist.length?dcHist:null, aiAct);
     if(a===null){ a=await callAI(sys,usr,1200,false,dcHist.length?dcHist:null,aiAct); }
     var dcOk=aiOk(a);
     if(!dcOk) a=aiErrText(a); // friendly error shown in the chat only (never saved)
@@ -2717,7 +2737,7 @@ function renderChat(){
     var vNote=m.error ? '' : '<div class="rs-ans-note">Citations are AI-generated, so check each one before relying on it · Always verify with a qualified solicitor</div>';
     return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI Legal Research</div><button class="msg-copy" onclick="copyResearch('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(rClean(m.content), true)+'</div>'+cut+vNote+buildFollowups(m.followups)+'</div>';
   }).join('');
-  el.scrollTop=el.scrollHeight;
+  showLatestQ(el, chatMsgs[chatMsgs.length-1]);
 }
 
 // Research answers never show links or a Sources list (the evidence stays server-side).
@@ -2829,7 +2849,7 @@ async function doR(){
     var target=document.getElementById('r-streaming');
     var aiAct=aiAction('research'); aiAct.latestNews=_rNews;
     var a=await callAIStream(rSys, q, 2800, function(text){
-      if(target){ target.innerHTML=mdToHtml(rClean(stripFollowups(text)), true); if(el) el.scrollTop=el.scrollHeight; }
+      if(target && el) followStream(el, function(){ target.innerHTML=mdToHtml(rClean(stripFollowups(text)), true); });
     }, true, rHist, aiAct);
     if(a===null){ a=await callAI(rSys, q, 2800, true, rHist, aiAct); }
     if(aiOk(a)){
