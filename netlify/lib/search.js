@@ -585,20 +585,33 @@ function calcTimeLimit(a){
     'The ' + months + '-month period was supplied to this calculator, not worked out by it: it depends on the claim type and event date, so check it against the provision and its transitional rules.';
   const A = a.ec_day_a ? pd(a.ec_day_a) : null, B = a.ec_day_b ? pd(a.ec_day_b) : null;
   if(a.ec_day_a || a.ec_day_b){
-    if(!A || !B || B < A) return out + '\nACAS dates not understood: give ec_day_a (day the early conciliation notification was received) and ec_day_b (day the certificate was received/issued) as YYYY-MM-DD.';
-    out += '\nACAS early conciliation: Day A ' + iso(A) + ', Day B ' + iso(B) + ' (Employment Rights Act 1996 s.207B).';
-    if(A > primary) out += '\nDay A is after the primary limit expired, so early conciliation does not extend it: the limit stays ' + human(primary) + '.';
+    const acas = A && B ? '\nACAS early conciliation: Day A ' + iso(A) + ', Day B ' + iso(B) + ' (Employment Rights Act 1996 s.207B; for Equality Act 2010 work claims the matching rule is s.140B).' : '';
+    if(!A || !B || B < A) out += '\nACAS dates not understood, so the date above does not include any early conciliation extension: give ec_day_a (day the early conciliation notification was received) and ec_day_b (day the certificate was received/issued, not before ec_day_a) as YYYY-MM-DD.';
+    else if(A > primary) out += acas + '\nDay A is after the primary limit expired, so early conciliation does not extend it: the limit stays ' + human(primary) + '.';
     else {
-      const stopped = Math.round((B - A) / 86400000);
+      // Only conciliation days after the event date count: start from the later of Day A and the event date
+      const early = A < edt, endedEarly = B < edt;
+      const stopped = Math.max(0, Math.round((B - (early ? edt : A)) / 86400000));
       const l3 = addDays(primary, stopped), oneAfterB = addMonths(B, 1);
-      const fin = l3 <= oneAfterB ? oneAfterB : l3;
-      out += '\nStep 1 (s.207B(3)): the days after Day A up to and including Day B (' + stopped + ' day(s)) are not counted: ' + human(primary) + ' + ' + stopped + ' day(s) = ' + human(l3) + '.' +
-        '\nStep 2 (s.207B(4)): if the limit would expire between Day A and one month after Day B (' + human(oneAfterB) + '), it expires at the end of that month instead. ' + (l3 <= oneAfterB ? 'That applies here.' : 'That does not apply here.') +
-        '\nExtended last day to present the claim: ' + human(fin) + '.';
+      // Step 2 is skipped when conciliation ended before the event date (our cautious reading, not a ruling)
+      const fin = !endedEarly && l3 <= oneAfterB ? oneAfterB : l3;
+      const noDays = endedEarly ? 'Day B is before the event date' : early ? 'Day B is the event date' : 'Day A and Day B are the same day';
+      out += acas + '\nStep 1 (s.207B(3)): ' +
+        (early ? 'early conciliation started before the event date, and only conciliation days after the event date count (Raison v DF Capital Bank [2025] EAT 86). ' : '') +
+        (stopped ? 'The days after ' + (early ? 'the event date' : 'Day A') + ' up to and including Day B (' + stopped + ' day(s)) are not counted: ' + human(primary) + ' + ' + stopped + ' day(s) = ' + human(l3) + '.'
+          : noDays + ', so there are no days to add and the limit is still ' + human(primary) + '.') +
+        (endedEarly ? '\nStep 2 (s.207B(4)) has not been applied, because early conciliation ended before the event date. That is this calculator\'s cautious reading; it never gives a later date than applying Step 2 would.'
+          : '\nStep 2 (s.207B(4)): if the limit would expire between Day A and one month after Day B (' + human(oneAfterB) + '), it expires at the end of that month instead. ' +
+            (l3 < oneAfterB ? 'That applies here.' : +l3 === +oneAfterB ? 'That gives the same date here.' : 'That does not apply here.')) +
+        (fin > primary ? '\nExtended last day to present the claim: ' + human(fin) + '.'
+          : '\nLast day to present the claim: ' + human(fin) + ' (early conciliation does not extend it).');
     }
-  } else out += '\nIf the claimant goes through ACAS early conciliation (required before most claims), provide ec_day_a and ec_day_b to extend the date (s.207B).';
+  } else out += '\nIf the claimant goes through ACAS early conciliation (required before most claims), provide ec_day_a and ec_day_b to extend the date (ERA 1996 s.207B, or Equality Act 2010 s.140B for discrimination).';
   if(edge) out += '\nMONTH-END EDGE CASE: the event date\'s day (' + edt.getUTCDate() + ') does not exist in the final month, so the exact last day is open to argument. The date above is the earlier, safer reading; treat it as the deadline unless advised otherwise.';
-  return out + '\nThe tribunal may allow a late claim only in limited cases (reasonably practicable test); always confirm against the dates in the tribunal rules.';
+  return out + '\nWhether a late claim can be allowed depends on the claim type, which this calculator does not know. ' +
+    'Unfair dismissal: only where it was not reasonably practicable to claim in time, and then within a reasonable further period (Employment Rights Act 1996 s.111(2)(b)). ' +
+    'Work discrimination: such other period as the tribunal thinks just and equitable (Equality Act 2010 s.123(1)(b)). ' +
+    'For any other claim, read the test in its own provision. Always confirm the dates against the current provision and the tribunal rules.';
 }
 
 // Safe arithmetic: numbers, + - * / ^ ( ), and the functions min, max, round, floor, ceil, abs
@@ -655,7 +668,7 @@ function toolDefs(latestNews){
       input_schema: { type: 'object', properties: { start_date: { type: 'string', description: 'start of continuous employment, YYYY-MM-DD' }, notice_given_date: { type: 'string', description: 'date notice is given, YYYY-MM-DD' } }, required: ['start_date', 'notice_given_date'] } },
     { name: 'calc_redundancy_pay', description: 'EXACT calculator: statutory redundancy pay (ERA 1996 s.155/s.162) with year-by-year working. Read the current statutory weekly pay cap first (latest Employment Rights (Increase of Limits) Order on legislation.gov.uk) and pass it as weekly_pay_cap.',
       input_schema: { type: 'object', properties: { age_at_dismissal: { type: 'number', description: 'age in whole years at the dismissal date (or give date_of_birth)' }, date_of_birth: { type: 'string', description: 'optional, YYYY-MM-DD, for an exact result' }, start_date: { type: 'string', description: 'start of continuous employment, YYYY-MM-DD' }, dismissal_date: { type: 'string', description: 'date employment ends, YYYY-MM-DD' }, payment_in_lieu: { type: 'boolean', description: 'true ONLY if NO notice at all was given (dismissed without notice, with or without a payment in lieu); s.145(5) then counts the statutory notice from dismissal_date' }, notice_shorter_than_statutory: { type: 'boolean', description: 'true if SOME notice was given but less than the statutory minimum; notice_given_date is then required (do not use payment_in_lieu for this)' }, notice_given_date: { type: 'string', description: 'date the employer gave notice, YYYY-MM-DD. Pass it whenever notice was given before employment ended: s.145(5)-(6) counts the statutory notice from this date. Never guess it' }, weekly_pay: { type: 'number', description: 'gross weekly pay in pounds' }, weekly_pay_cap: { type: 'number', description: 'current statutory cap on a week\'s pay in pounds, from the legislation you read' } }, required: ['start_date', 'dismissal_date', 'weekly_pay'] } },
-    { name: 'calc_time_limit', description: 'EXACT calculator: the last day to bring a claim, for a limitation period in months that you supply, including the ACAS early conciliation extension (ERA 1996 s.207B). The period depends on the event date and the claim type and must be read from the current provision.',
+    { name: 'calc_time_limit', description: 'EXACT calculator: the last day to bring a claim, for a limitation period in months that you supply, including the ACAS early conciliation extension (ERA 1996 s.207B; Equality Act 2010 s.140B). The period depends on the event date and the claim type and must be read from the current provision. The test for allowing a late claim also depends on the claim type (unfair dismissal: not reasonably practicable, ERA 1996 s.111(2)(b); work discrimination: just and equitable, Equality Act 2010 s.123(1)(b)).',
       input_schema: { type: 'object', properties: { event_date: { type: 'string', description: 'e.g. effective date of termination, YYYY-MM-DD' }, months: { type: 'number', description: 'the limit in months, from the CURRENT provision you read. There is no default. s.111(2) ERA 1996 now says six months (changed from 1 October 2026); check the transitional rule for earlier events' }, ec_day_a: { type: 'string', description: 'day ACAS received the early conciliation notification, YYYY-MM-DD' }, ec_day_b: { type: 'string', description: 'day the early conciliation certificate was received, YYYY-MM-DD' } }, required: ['event_date', 'months'] } },
     { name: 'calc_arithmetic', description: 'EXACT calculator for any other sum: numbers, + - * / ^ ( ) and min, max, round, floor, ceil, abs. Use it for every calculation not covered above.',
       input_schema: { type: 'object', properties: { expression: { type: 'string', description: 'e.g. min(620, 700) * 13.5' } }, required: ['expression'] } }
