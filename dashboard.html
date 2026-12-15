@@ -912,6 +912,11 @@ async function downloadMyDocs(){
       // user's copy of their records, so links and source lists stored with an answer stay in.
       var rp = d.type === 'Research' ? researchParts(body) : null;
       if(rp) body = 'Q: ' + rp.q + '\n\nA: ' + mdToPlain(rp.a);
+      else if(d.type === 'Draft') body = mdToPlain(body);
+      else if(d.type === 'Review'){
+        // Stored as JSON. Anything that isn't a review object stays as stored, so nothing is lost.
+        try { var rv = JSON.parse(body); if(rv && Array.isArray(rv.risks)) body = reviewToText(rv); } catch(e){}
+      }
       return 'Title: ' + (d.name || 'Untitled') + '\nType: ' + (d.type || '') + '\nDate: ' + when + '\n\n' + body;
     }).join(sep) + '\n';
   var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
@@ -1348,9 +1353,11 @@ function aiAction(feature, prompt){
   if(!id) id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
   return { feature: feature, requestId: id, prompt: prompt || null };
 }
-// Remove every variant of an opening/closing <t> tag (e.g. "</ contract >",
-// "<contract\n>") from untrusted text before wrapping it in that tag.
-function stripTag(s,t){ return String(s).replace(new RegExp('<\\s*\\/?\\s*'+t+'\\b[^>]*>','gi'),''); }
+// Neutralise every variant of an opening/closing <t> tag (e.g. "</ contract >",
+// "<contract\n>") in untrusted text before wrapping it in that tag. Only the "<" changes
+// (to "["), so a placeholder such as <Contract Price> keeps its words. The \u codes are
+// zero-width characters, which \s doesn't match.
+function stripTag(s,t){ return String(s).replace(new RegExp('<(?=[\\s\\/\\u200b-\\u200d\\u2060]*'+t+'\\b)','gi'),'['); }
 // Dave.AI's own "stop" replies are final (never retried or re-sent): no plan
 // or trial (402), a usage limit (403), the usage check being down (503
 // usage_check_failed) or a rejected request (400). Returns the friendly text
