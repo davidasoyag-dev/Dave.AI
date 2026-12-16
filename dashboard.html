@@ -2164,12 +2164,14 @@ async function doRefineDraft(){
 //  ASK A DOCUMENT
 // ══════════════════════════════════════════════
 var dcDoc='', dcName='', dcMsgs=[];
+var _dcLoadSeq=0, dcNotice={doc:'',msg:''}; // upload notice, shown only while the document it belongs to is loaded
 function vDocChat(){
   var loaded=!!dcDoc;
   return '<div class="view" style="display:flex;flex-direction:column;height:calc(100vh - var(--topbar))">' +
     '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px"><div><div class="view-title">Ask a Doc</div><div class="view-sub'+(loaded?' sub-hide-m':'')+'">Upload or paste a contract, then ask questions about it in plain English.</div></div>'+(loaded?'<button class="btn btn-g" style="white-space:nowrap" onclick="dcReset()">New document</button>':'')+'</div>' +
     (loaded
       ? '<div style="flex-shrink:0;background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px"><svg width="14" height="14" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><strong style="color:var(--text)">'+escHtml(dcName||'Document')+'</strong> · '+dcDoc.length.toLocaleString()+' characters loaded</div>' +
+        (dcNotice.msg && dcNotice.doc===dcDoc ? '<div id="dc-notice" style="flex-shrink:0;font-size:12px;line-height:1.5;color:#8a5a00;margin:-4px 0 12px">'+escHtml(dcNotice.msg)+'</div>' : '') +
         '<div class="chat-msgs" id="dcmsgs" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>' +
         '<div style="flex-shrink:0;padding-top:12px;border-top:1px solid var(--border);margin-top:10px"><div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dci" rows="2" aria-label="Ask about this document" placeholder="'+(_dcBusy?'Working on your question…':'Ask about this document… e.g. what is the notice period?')+'"'+(_dcBusy?' disabled':'')+' oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doDocChat();}"></textarea>'+micBtn('dci','dc-mic')+'<button class="btn btn-p" onclick="doDocChat()" id="dcbtn" aria-label="Send question"'+(_dcBusy?' disabled':'')+'><svg aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>'
       : '<div class="card">' + confNoticeHtml() + '<div class="tabs"><button class="tab on" onclick="dcTab(\'upload\',this)">Upload file</button><button class="tab" onclick="dcTab(\'paste\',this)">Paste text</button></div>' +
@@ -2181,7 +2183,7 @@ function vDocChat(){
 }
 function dcTab(t,btn){ document.querySelectorAll('#dc-upload,#dc-paste').forEach(function(e){e.style.display='none';}); document.getElementById('dc-'+t).style.display=''; document.querySelectorAll('.tabs .tab').forEach(function(b){b.classList.remove('on');}); btn.classList.add('on'); }
 function dcDrop(e){ e.preventDefault(); if(e.dataTransfer.files[0]) dcFile(e.dataTransfer.files[0]); }
-function dcFile(f){ var fn=document.getElementById('dc-fname'); if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; go('docchat'); }).catch(function(err){ if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
+function dcFile(f){ var fn=document.getElementById('dc-fname'), seq=++_dcLoadSeq; if(fn){fn.textContent='Reading '+f.name+'…';fn.style.display='block';} extractFileText(f).then(function(t){ if(seq!==_dcLoadSeq || dcDoc) return; /* another file was picked, or a document loaded, meanwhile */ t=(t||'').trim(); if(!t){ if(fn)fn.textContent='No readable text found in '+f.name+' (is it a scanned image?)'; return;} dcDoc=t; dcName=f.name; dcMsgs=[]; dcNotice={doc:t,msg:f.docxNotice||''}; go('docchat'); announceStatus(dcNotice.msg); }).catch(function(err){ if(seq!==_dcLoadSeq) return; if(fn)fn.textContent=fileErrMsg(err)||'Could not read '+f.name+'. Try TXT/PDF/.docx or paste the text.'; }); }
 function dcLoadPaste(){ var t=document.getElementById('dc-text'); var v=t?t.value.trim():''; if(!v){showNotice('Paste some text first.', 'alert', {id:'validate'});return;} dcDoc=v; dcName='Pasted document'; dcMsgs=[]; go('docchat'); }
 function dcReset(){ if(_dcBusy) return; dcDoc=''; dcName=''; dcMsgs=[]; go('docchat'); }
 function renderDcChat(){ var el=document.getElementById('dcmsgs'); if(!el)return; el.innerHTML=dcMsgs.map(function(m,idx){ if(m.role==='user')return '<div class="msg-u">'+escHtml(m.content)+'</div>'; return '<div class="msg-a"><div class="msg-a-top"><div class="msg-a-lbl">Dave.AI</div><button class="msg-copy" onclick="copyDc('+idx+',this)">Copy</button></div><div class="msg-a-body" role="group" tabindex="-1" aria-label="Dave.AI answer">'+mdToHtml(m.content)+'</div>'+(m.partial?cutOffBoxHtml('This answer was cut off before it finished. Asking again uses another AI action.','<button type="button" class="btn btn-g" style="font-size:11px;padding:5px 12px;margin-left:6px;white-space:nowrap" onclick="dcAskAgain('+idx+')"'+(_dcBusy?' disabled':'')+'>Ask again</button>',true):'')+'</div>'; }).join(''); showLatestQ(el, dcMsgs[dcMsgs.length-1]); }
@@ -2413,6 +2415,10 @@ function fileErrMsg(err){ return (err && KNOWN_FILE_MSGS.indexOf(err.message) !=
 // (DecompressionStream 'deflate-raw'). Resolves the XML text, or null when it can't (old browser, zip64, odd zip):
 // callers must then carry on as before. Never used to produce the text sent to the AI; mammoth still does that.
 function docxMainXml(buf){
+  return docxOpen(buf).then(function(z){ return z ? z.read(z.main) : null; });
+}
+// Opens the .docx zip: resolves { main: path of the main document part, read(path): Promise of its text or null }, or null.
+function docxOpen(buf){
   if(typeof DecompressionStream === 'undefined' || typeof TextDecoder === 'undefined' || typeof Response === 'undefined' || typeof Blob === 'undefined') return Promise.resolve(null);
   var u8 = new Uint8Array(buf), dv = new DataView(buf), i, eocd = -1, entries = {}, dec = new TextDecoder();
   for(i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--){ if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; } }
@@ -2440,7 +2446,7 @@ function docxMainXml(buf){
     for(j = 0; j < tags.length; j++){
       if(/\bType="[^"]*\/officeDocument"/.test(tags[j]) && (t = /\bTarget="([^"]+)"/.exec(tags[j]))){ path = t[1].replace(/^\//, ''); break; }
     }
-    return read(path);
+    return { main: path, read: read };
   });
 }
 // True if a run (not just a paragraph mark) is formatted Hidden (w:vanish) or below 2pt (w:sz 1-3 half-points) and holds visible characters.
@@ -2465,6 +2471,106 @@ function docxCheck(buf){
     if(/<w:(ins|del|moveFrom|moveTo)[\s>\/]/.test(x)) return TRACKED_MSG;
     return docxHasHiddenText(x) ? HIDDEN_MSG : null;
   }).catch(function(){ return null; });
+}
+// F-20261216-7: mammoth.extractRawText leaves out automatic numbers, footnotes, endnotes, page headers and footers.
+// Resolves a plain-text notice naming the ones this .docx really uses, or '' (also when the scan can't run). Never rejects.
+// The notice is only shown to the user; it is never part of the text sent to the AI.
+function docxNotice(buf){
+  return Promise.resolve().then(function(){ return docxOpen(buf); }).then(function(z){
+    if(!z) return '';
+    var get = function(path){ return z.read(path).catch(function(){ return null; }); }; // one unreadable part doesn't hide the rest
+    var cut = z.main.lastIndexOf('/') + 1, dir = z.main.slice(0, cut);
+    return Promise.all([get(z.main), get(dir + '_rels/' + z.main.slice(cut) + '.rels')]).then(function(r){
+      var x = r[0], byType = {}, byId = Object.create(null), found = [];
+      if(!x) return '';
+      (String(r[1] || '').match(/<Relationship\b[^>]*>/g) || []).forEach(function(tag){
+        var t = /\bTarget="([^"]+)"/.exec(tag), id = /\bId="([^"]+)"/.exec(tag), ty = /\bType="[^"]*\/(\w+)"/.exec(tag);
+        if(!t) return;
+        var path = t[1].charAt(0) === '/' ? t[1].slice(1) : dir + t[1];
+        if(id) byId[id[1]] = path;
+        if(ty) byType[ty[1]] = path;
+      });
+      // Headers and footers the document points to. Even-page ones are skipped, and first-page ones unless switched on:
+      // Word keeps those parts in the file even when they don't print.
+      var firstOn = /<w:titlePg\b(?![^>]*w:val="(?:0|false|off)")/.test(x), parts = { header: [], footer: [] };
+      (x.match(/<w:(?:header|footer)Reference\b[^>]*>/g) || []).forEach(function(tag){
+        var id = /\br:id="([^"]+)"/.exec(tag), kind = /^<w:header/.test(tag) ? 'header' : 'footer', path = id && byId[id[1]];
+        if(!path || /w:type="even"/.test(tag) || (/w:type="first"/.test(tag) && !firstOn)) return;
+        if(parts[kind].indexOf(path) === -1) parts[kind].push(path);
+      });
+      var anyReal = function(paths){ return Promise.all(paths.map(get)).then(function(a){ return a.some(docxHasRealText); }); };
+      return Promise.all([get(byType.styles || dir + 'styles.xml'), get(byType.numbering || dir + 'numbering.xml'), anyReal(parts.header), anyReal(parts.footer)]).then(function(q){
+        if(docxUsesNumbering(x, q[0] || '', q[1] || '')) found.push('automatic numbers (such as clause numbers)');
+        if(/<w:footnoteReference\b/.test(x)) found.push('footnotes');
+        if(/<w:endnoteReference\b/.test(x)) found.push('endnotes');
+        if(q[2]) found.push('page headers');
+        if(q[3]) found.push('page footers');
+        if(!found.length) return '';
+        var last = found.pop();
+        return 'Dave.AI did not read the ' + (found.length ? found.join(', ') + ' and ' : '') + last + ' in this Word file. If they matter, save the file as a PDF in Word and upload the PDF instead: that normally keeps them.';
+      });
+    });
+  }).catch(function(){ return ''; });
+}
+// True if a header/footer part holds words of its own, not just a page number ("Page 1 of 3").
+function docxHasRealText(x){
+  if(!x) return false;
+  var isPage = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b/i, text = '', fields = [], m;
+  var re = /<w:fldChar\b[^>]*w:fldCharType="(\w+)"|<w:instrText(?:\s[^>]*)?>([^<]*)|<w:t(?:\s[^>]*)?>([^<]*)|<\/w:p>/g;
+  x = x.replace(/<w:fldSimple\b[^>]*w:instr="\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b[^>]*>[\s\S]*?<\/w:fldSimple>/gi, '');
+  while((m = re.exec(x))){
+    if(m[1] === 'begin') fields.push('');
+    else if(m[1] === 'end') fields.pop();
+    else if(m[2] !== undefined){ if(fields.length) fields[fields.length - 1] += m[2]; }
+    else if(m[3] !== undefined){ if(!fields.some(function(f){ return isPage.test(f); })) text += m[3]; }
+    else if(!m[1]) text += ' ';
+  }
+  return /\p{L}/u.test(text.replace(/&[^;\s]+;/g, ' ').replace(/\b(?:pages?|of)\b/gi, ' '));
+}
+// True if a paragraph in the document gets a visible automatic number, set directly or through its style (and the
+// styles that one is based on). Bullets, numbering switched off (numId 0) and numbered styles nobody uses don't count.
+function docxUsesNumbering(x, stylesXml, numXml){
+  var styles = Object.create(null), nums = Object.create(null), abs = Object.create(null), dflt = '', m, re;
+  var val = function(s, tag){ var v = new RegExp('<w:' + tag + '\\b[^>]*w:val="([^"]*)"').exec(s || ''); return v ? v[1] : ''; };
+  var numPr = function(s){ var v = /<w:numPr(?:\s[^>]*)?>([\s\S]*?)<\/w:numPr>/.exec(s); return v ? { num: val(v[1], 'numId'), lvl: val(v[1], 'ilvl') } : { num: '', lvl: '' }; };
+  var levels = function(s){
+    var out = Object.create(null), l, r = /<w:lvl\s[^>]*w:ilvl="(\d+)"[^>]*>([\s\S]*?)<\/w:lvl>/g;
+    while((l = r.exec(s))) out[l[1]] = { fmt: val(l[2], 'numFmt') || 'decimal', text: val(l[2], 'lvlText'), style: val(l[2], 'pStyle') };
+    return out;
+  };
+  re = /<w:style\s([^>]*)>([\s\S]*?)<\/w:style>/g;
+  while((m = re.exec(stylesXml))){
+    var id = /w:styleId="([^"]+)"/.exec(m[1]); if(!id) continue;
+    var np = numPr(m[2]);
+    styles[id[1]] = { base: val(m[2], 'basedOn'), num: np.num, lvl: np.lvl };
+    if(/w:type="paragraph"/.test(m[1]) && /w:default="(?:1|true|on)"/.test(m[1])) dflt = id[1];
+  }
+  re = /<w:abstractNum\s[^>]*w:abstractNumId="([^"]+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g;
+  while((m = re.exec(numXml))) abs[m[1]] = { levels: levels(m[2]), link: val(m[2], 'numStyleLink') };
+  re = /<w:num\s[^>]*w:numId="([^"]+)"[^>]*>([\s\S]*?)<\/w:num>/g;
+  while((m = re.exec(numXml))) nums[m[1]] = { abs: val(m[2], 'abstractNumId'), levels: levels(m[2]) };
+  var shows = function(num, lvl, chain){
+    var n = nums[num], a = n && abs[n.abs]; if(!a) return false;
+    if(a.link){ var ln = styles[a.link] && nums[styles[a.link].num]; a = (ln && abs[ln.abs]) || a; } // list defined by a list style
+    if(lvl === '') Object.keys(a.levels).some(function(k){ if(a.levels[k].style && chain.ids.indexOf(a.levels[k].style) !== -1){ lvl = k; return true; } return false; });
+    lvl = lvl || chain.lvl || '0';
+    var d = n.levels[lvl] || a.levels[lvl];
+    return !!d && d.fmt !== 'bullet' && d.fmt !== 'none' && d.text.trim() !== '';
+  };
+  re = /<w:pPr(?:\s[^>]*)?>([\s\S]*?)<\/w:pPr>/g;
+  x = x.replace(/<w:pPrChange\b[^>]*>[\s\S]*?<\/w:pPrChange>/g, ''); // old formatting of a tracked format change
+  while((m = re.exec(x))){
+    var own = numPr(m[1]), chain = { ids: [], num: '', lvl: '' }, st = val(m[1], 'pStyle') || dflt;
+    while(st && styles[st] && chain.ids.indexOf(st) === -1){
+      chain.ids.push(st);
+      if(!chain.num) chain.num = styles[st].num;
+      if(!chain.lvl) chain.lvl = styles[st].lvl;
+      st = styles[st].base;
+    }
+    var num = own.num || chain.num;
+    if(num && num !== '0' && shows(num, own.lvl, chain)) return true;
+  }
+  return false;
 }
 function extractFileText(file){
   var name = (file.name||'').toLowerCase();
@@ -2510,7 +2616,8 @@ function readFileText(file){
               // mammoth drops text inside tracked moves (w:moveFrom / w:moveTo) with only a warning: refuse instead
               var moved = (res.messages || []).some(function(m){ return /w:move(From|To)\b/.test(String(m && m.message)); });
               if(moved){ reject(new Error(TRACKED_MSG)); return; }
-              resolve(res.value);
+              // What mammoth left out goes on the File object, so the resolved text stays a plain string for every caller
+              return docxNotice(buf).then(function(note){ file.docxNotice = note; resolve(res.value); });
             });
           }).catch(reject);
         };
@@ -2532,19 +2639,24 @@ function readFileText(file){
   });
 }
 
+var _rvLoadSeq = 0;
 function rvLoad(f){
-  var fn = document.getElementById('rv-fname');
+  var fn = document.getElementById('rv-fname'), seq = ++_rvLoadSeq;
+  // Ignore this read if another file was picked since, or the user left this screen or switched to Paste (both clear the upload)
+  var stale = function(){ return seq !== _rvLoadSeq || (fn && (!document.body.contains(fn) || fn.style.display === 'none')); };
   if(fn){ fn.textContent = 'Reading ' + f.name + '…'; fn.style.display = 'block'; }
   rvFileText = ''; rvFileName = '';
   extractFileText(f).then(function(text){
+    if(stale()) return;
     rvFileText = (text||'').trim();
     rvFileName = rvFileText ? String(f.name||'') : '';
     if(fn){
-      if(rvFileText){ fn.textContent = f.name + ' · ' + rvFileText.length.toLocaleString() + ' characters read'; }
+      if(rvFileText){ fn.textContent = f.name + ' · ' + rvFileText.length.toLocaleString() + ' characters read'; if(f.docxNotice){ var nt = document.createElement('div'); nt.style.cssText = 'margin-top:6px;line-height:1.5;color:#8a5a00'; nt.textContent = f.docxNotice; fn.appendChild(nt); announceStatus(f.docxNotice); } }
       else { fn.textContent = f.name + ' · no text found (is it a scanned image?)'; }
     }
     if(rvFileText && fn && document.body.contains(fn)) rvStaleOut(String(f.name||'') || 'the uploaded file'); // still on the same Review screen
   }).catch(function(err){
+    if(stale()) return;
     rvFileText = '';
     if(fn){ fn.textContent = fileErrMsg(err) || 'Could not read ' + f.name + '. Try a TXT, PDF or .docx file, or paste the text instead.'; }
   });
