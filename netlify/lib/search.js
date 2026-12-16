@@ -44,7 +44,11 @@ function cleanQuery(q){
   return String(q || '').replace(/[^A-Za-z0-9()&,' -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 }
 // eur / eudr / eudn: retained (assimilated) EU regulations, directives and decisions, e.g. the UK GDPR is eur/2016/679
-const LEG_ID = /^(ukpga|uksi|asp|ssi|anaw|asc|nisi|nia|wsi|ukla|ukcm|mwa|eur|eudr|eudn)\/\d{4}\/\d{1,5}$/;
+// Acts from before 1963 have the regnal year instead of the calendar year: ukpga/Geo5/15-16/20 (Law of Property Act 1925),
+// ukpga/Edw8and1Geo6/1/6 (Public Order Act 1936), ukpga/Geo6/12-13-14/10 (a three-year session). Checked against every id in the
+// official ukpga lists for 1801 to 1963 (F-20261216-1).
+const REGNAL = '[A-Z][A-Za-z0-9]{2,19}\\/\\d{1,3}(?:-\\d{1,3}){0,2}';
+const LEG_ID = new RegExp('^(?:(?:ukpga|uksi|asp|ssi|anaw|asc|nisi|nia|wsi|ukla|ukcm|mwa|eur|eudr|eudn)\\/\\d{4}|ukpga\\/' + REGNAL + ')\\/\\d{1,5}$');
 const CASE_PATH = /^(tna\.[a-z0-9]{6,12}|[a-z]{2,6}(\/[a-z]{1,8}){0,2}\/\d{4}\/\d{1,5})$/;
 
 function makeClock(totalMs){
@@ -103,10 +107,11 @@ function entries(xml){
   return out;
 }
 
-// "/id/ukpga/1996/18" or ".../ukpga/1996/18/..." -> "ukpga/1996/18"
+// "/id/ukpga/1996/18" or ".../ukpga/1996/18/..." -> "ukpga/1996/18"; ".../ukpga/Geo5/15-16/20/section/146" -> "ukpga/Geo5/15-16/20"
+const LEG_ID_IN_URL = new RegExp('\\/((?:[a-z]+\\/\\d{4}|ukpga\\/' + REGNAL + ')\\/\\d+)(?:\\/|$)');
 function legId(s){
-  const m = String(s || '').match(/(?:\/id)?\/([a-z]+)\/(\d{4})\/(\d+)(?:\/|$)/);
-  return m ? m[1] + '/' + m[2] + '/' + m[3] : '';
+  const m = String(s || '').match(LEG_ID_IN_URL);
+  return m ? m[1] : '';
 }
 
 function legislationPage(u){
@@ -158,7 +163,7 @@ async function tSearchLegislation(a, clock){
 
 async function tContents(a, clock){
   const id = String(a.id || '').trim();
-  if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18.';
+  if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963.';
   const r = await getText(LEG + '/' + id + '/contents/data.xml', 'application/xml', clock.left(5000));
   if(!r.text) return r.status === 404 ? 'Could not find a contents page for ' + id + ' (check the id with search_legislation).' : 'Could not load the contents page for ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + ').';
   const title = decode((r.text.match(/<ContentsTitle>([\s\S]*?)<\/ContentsTitle>/) || [])[1]);
@@ -341,7 +346,7 @@ function provisionFromXml(xml, maxChars, ref){
 
 async function tReadLegislation(a, clock){
   const id = String(a.id || '').trim();
-  if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18.';
+  if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963.';
   const p = String(a.provision || '').toLowerCase().match(/^(section|regulation|article|rule|schedule|paragraph)\s+(\d{1,4}[a-z]{0,3})\b/);
   if(!p) return 'Give provision as e.g. "section 86", "regulation 4", "article 3", "rule 12" or "schedule 1" (no sub-section letters).';
   const kind = p[1] === 'paragraph' ? 'section' : p[1];
@@ -650,12 +655,12 @@ const CALC_TOOLS = ['calc_notice', 'calc_redundancy_pay', 'calc_time_limit', 'ca
 // ───────────────────────── tool definitions for the model ─────────────────────────
 function toolDefs(latestNews){
   const t = [
-    { name: 'search_legislation', description: 'Find UK Acts and statutory instruments on legislation.gov.uk by exact title or by topic words, and retained (assimilated) EU regulations by their EU title. Returns titles with an id such as ukpga/1996/18 or eur/2016/679.',
+    { name: 'search_legislation', description: 'Find UK Acts and statutory instruments on legislation.gov.uk by exact title or by topic words, and retained (assimilated) EU regulations by their EU title. Returns titles with an id such as ukpga/1996/18 or eur/2016/679, or ukpga/Geo5/15-16/20 for an Act from before 1963.',
       input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Act title or generic legal topic, e.g. "Employment Rights Act 1996" or "redundancy consultation"' } }, required: ['query'] } },
     { name: 'legislation_contents', description: 'Show the contents (parts and section titles) of an Act or instrument so you can find the right provisions. Without "filter" it lists the Parts; with "filter" words it lists matching sections.',
-      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'id from search_legislation, e.g. ukpga/1996/18' }, filter: { type: 'string', description: 'optional words to match in section titles, e.g. "notice dismissal"' } }, required: ['id'] } },
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, filter: { type: 'string', description: 'optional words to match in section titles, e.g. "notice dismissal"' } }, required: ['id'] } },
     { name: 'read_legislation', description: 'Read the latest wording of one provision on legislation.gov.uk, with its version date, the UK nations it applies in, its commencement and amendment notes, and warnings if any of it is not yet in force or if amendments to it have not yet been applied to the text. Call it several times (in parallel) for several provisions.',
-      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33"' } }, required: ['id', 'provision'] } },
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33"' } }, required: ['id', 'provision'] } },
     { name: 'recent_legislation', description: 'List the newest UK Acts and statutory instruments published, optionally filtered by topic words. Use it to check whether the area has been changed recently.',
       input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'secondary', 'all'] }, filter: { type: 'string', description: 'topic words, e.g. "employment"' } } } },
     { name: 'search_case_law', description: 'Search National Archives Find Case Law (judgments of the UK courts and tribunals) by generic legal topic. Returns names, neutral citations, dates and a path for read_judgment.',

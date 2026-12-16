@@ -285,6 +285,64 @@ async function main(){
   assert.deepStrictEqual(ids(out), ['ukpga/2018/12']);
   has(out, 'Part of this search was unavailable');
 
+  // ───────── Acts from before 1963 have regnal-year ids, e.g. ukpga/Geo5/15-16/20 (F-20261216-1) ─────────
+  // Ids and titles as listed in the legislation.gov.uk ukpga feeds, retrieved 2026-12-16; every form of session number is here.
+  const oldActs = { 'ukpga/Geo5/15-16/20': 'Law of Property Act 1925', 'ukpga/Geo5/15-16/23': 'Administration of Estates Act 1925',
+    'ukpga/Eliz2/2-3/56': 'Landlord and Tenant Act 1954', 'ukpga/Eliz2/5-6/31': 'Occupiers’ Liability Act 1957',
+    'ukpga/Will4and1Vict/7/26': 'Wills Act 1837', 'ukpga/Vict/56-57/71': 'Sale of Goods Act 1893', 'ukpga/Edw8and1Geo6/1/6': 'Public Order Act 1936' };
+  for(const id of Object.keys(oldActs)){
+    source = url => reply(200, feed(url.indexOf('/ukpga+uksi+asp') !== -1 ? '<entry><id>http://www.legislation.gov.uk/id/' + id + '</id><title>' + oldActs[id] +
+      '</title><link rel="alternate" href="http://www.legislation.gov.uk/' + id + '"/></entry>' + entry('ukpga/1967/7') : ''));
+    out = await run('search_legislation', { query: oldActs[id] });
+    has(out, '\n- ' + oldActs[id] + '  [id: ' + id + ']\n');
+    assert.deepStrictEqual(ids(out), [id, 'ukpga/1967/7']);
+    // the id is found in any longer address too, and the section number is never taken for the chapter
+    for(const u of ['http://www.legislation.gov.uk/id/' + id, 'https://www.legislation.gov.uk/' + id + '/section/146', 'https://www.legislation.gov.uk/' + id + '/section/146/1991-02-01/data.xml', '/' + id + '/contents'])
+      assert.strictEqual(s.legId(u), id, u);
+    source = () => reply(404, '');                               // accepted: it gets as far as asking the source
+    has(await run('read_legislation', { id, provision: 'section 1' }), 'Could not find section 1 in ' + id);
+    has(await run('legislation_contents', { id }), 'Could not find a contents page for ' + id);
+  }
+  // three-year and second sessions, which exist in the same feeds
+  for(const id of ['ukpga/Geo5Sess2/13/1', 'ukpga/Geo6and1Eliz2/15-16/10', 'ukpga/Geo6/12-13-14/10']){
+    assert.strictEqual(s.legId('http://www.legislation.gov.uk/id/' + id), id);
+    has(await run('legislation_contents', { id }), 'Could not find a contents page for ' + id);
+  }
+  // calendar-year ids are read as before
+  assert.strictEqual(s.legId('http://www.legislation.gov.uk/id/ukpga/1996/18'), 'ukpga/1996/18');
+  assert.strictEqual(s.legId('https://www.legislation.gov.uk/ukpga/1996/18/section/86/2026-10-01'), 'ukpga/1996/18');
+  assert.strictEqual(s.legId('https://www.legislation.gov.uk/eur/2016/679/article/33'), 'eur/2016/679');
+  assert.strictEqual(s.legId('https://www.legislation.gov.uk/uksi/2006/246/regulation/13/data.xml'), 'uksi/2006/246');
+  for(const u of ['', 'x', 'https://www.legislation.gov.uk/ukpga/Geo5/15-16', 'https://www.legislation.gov.uk/ukpga/Geo5/section/146', 'https://www.legislation.gov.uk/ukpga/1996']) assert.strictEqual(s.legId(u), '', u);
+  // section 146(1) LPA 1925, trimmed from legislation.gov.uk/ukpga/Geo5/15-16/20/section/146/data.xml (retrieved 2026-12-16, Open Government Licence v3.0)
+  const s146 = '<Legislation><ukm:Metadata><dc:title>Law of Property Act 1925</dc:title><dct:valid>2026-10-01</dct:valid></ukm:Metadata><Primary><Body><Part id="part-V" RestrictStartDate="2015-03-20">' +
+    '<P1group RestrictExtent="E+W" RestrictStartDate="2015-03-20"><Title> Restrictions on and relief against forfeiture of leases and underleases.</Title><P1 id="section-146"><Pnumber>146</Pnumber><P1para><P2 id="section-146-1"><Pnumber>1</Pnumber><P2para>' +
+    '<Text>A right of re-entry or forfeiture under any proviso or stipulation in a lease for a breach of any covenant or condition in the lease shall not be enforceable, by action or otherwise, unless and until the lessor serves on the lessee a notice—</Text>' +
+    '<P3 id="section-146-1-a"><Pnumber>a</Pnumber><P3para><Text>specifying the particular breach complained of; and</Text></P3para></P3></P2para></P2></P1para></P1></P1group></Part></Body></Primary></Legislation>';
+  urls = [];
+  source = url => { urls.push(url); return reply(200, s146); };
+  out = await run('read_legislation', { id: 'ukpga/Geo5/15-16/20', provision: 'section 146' });
+  assert.deepStrictEqual(urls, ['https://www.legislation.gov.uk/ukpga/Geo5/15-16/20/section/146/data.xml']);
+  has(out, 'Law of Property Act 1925, section 146 (legislation.gov.uk page version dated 2015-03-20: ');
+  has(out, '[applies in: England, Wales]');
+  has(out, 'unless and until the lessor serves on the lessee a notice');
+  urls = [];
+  source = url => { urls.push(url); return reply(200, '<Contents><ContentsTitle>Law of Property Act 1925</ContentsTitle><ContentsPart><ContentsNumber>Part V</ContentsNumber><ContentsTitle>Leases and Tenancies</ContentsTitle>' +
+    '<ContentsItem><ContentsNumber>146</ContentsNumber><ContentsTitle>Restrictions on and relief against forfeiture of leases and underleases.</ContentsTitle></ContentsItem></ContentsPart></Contents>'); };
+  out = await run('legislation_contents', { id: 'ukpga/Geo5/15-16/20', filter: 'forfeiture' });
+  assert.deepStrictEqual(urls, ['https://www.legislation.gov.uk/ukpga/Geo5/15-16/20/contents/data.xml']);
+  has(out, 'Contents of Law of Property Act 1925 [ukpga/Geo5/15-16/20] matching "forfeiture":\n  146 Restrictions on and relief against forfeiture');
+  // the id goes into a web address, so anything malformed is refused before any request is made
+  urls = [];
+  for(const id of ['ukpga/Geo5/15-16', 'ukpga/Geo5/20', 'ukpga/Geo5/15-16/20/section/146', 'ukpga/Geo5/15-16/', 'ukpga/Geo5//20', 'ukpga//15-16/20', '/ukpga/Geo5/15-16/20', 'ukpga/geo5/15-16/20', 'ukpga/Geo5/15-/20',
+    'ukpga/Geo5/1-2-3-4/20', 'ukpga/Geo5/15-16/123456', 'ukpga/Geo5/15-16/20?x=1', 'ukpga/Geo5/15-16/20#a', 'ukpga/Geo5/../20', 'ukpga/../15-16/20', 'ukpga/Geo.5/15-16/20', 'ukpga/Geo 5/15-16/20', 'ukpga/Geo%35/15-16/20',
+    '../ukpga/Geo5/15-16/20', 'uksi/Geo5/15-16/20', 'eur/Geo5/15-16/20', 'ukpga/Geo5/15-16/20\nukpga/1996/18', 'ukpga/' + 'G'.repeat(21) + '/1/6']){
+    has(await run('read_legislation', { id, provision: 'section 146' }), 'Invalid id');
+    has(await run('legislation_contents', { id }), 'Invalid id');
+  }
+  assert.deepStrictEqual(urls, []);
+  assert.strictEqual((JSON.stringify(s.toolDefs(false)).match(/ukpga\/Geo5\/15-16\/20 for an Act from before 1963/g) || []).length, 3);
+
   // ───────── read_judgment keeps the court's reasoning and the result (F-20261208-3) ─────────
   // Royal Mail Group Ltd v CWU [2009] EWCA Civ 1045. The fixture keeps paragraphs 3, 16, 43 and 68 to 72. The filler
   // stands in for the other hundred or so paragraphs (about 50,000 characters), mostly the parties' submissions.
