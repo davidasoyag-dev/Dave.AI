@@ -809,7 +809,7 @@ body{background:#fff;font-family:var(--sans);overflow-x:hidden;color:var(--text)
     <div id="faq-list">
       <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>Is Dave.AI accurate for UK law?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Dave.AI is built and configured specifically for the law of England and Wales. It's instructed to reference UK Acts, statutory instruments and English case law rather than US or international sources, and can draw on live search for recent changes. As with any AI tool, all output should be reviewed by a qualified solicitor before use.</div></div>
       <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>Will my client data be kept confidential?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Your documents are encrypted in transit and at rest. To generate results, the text you submit is processed by our AI provider, Anthropic, who do not use it to train their models — and we never use your documents to train anything. We've designed Dave.AI with UK GDPR in mind; see our Privacy Policy for how we handle your data. As with any AI tool, please keep genuinely privileged or highly sensitive client details out of your prompts (anonymise where you can). If your firm needs a data processing agreement, email privacy@daveai.law.</div></div>
-      <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>How does the 14-day free trial work?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Sign up and get full access to every feature for 14 days — no credit card required. The trial includes up to 25 AI actions a day. At the end of your trial, choose a paid plan to continue (paid plans are launching soon; we'll contact you before any charge). If you don't upgrade, your account simply pauses. No surprise charges.</div></div>
+      <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>How does the 14-day free trial work?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Sign up and use Draft, Review, Research and every other tool for 14 days — no credit card required. The trial is for 1 user and includes up to 25 AI actions a day. At the end of your trial, choose a paid plan to continue (paid plans are launching soon; we'll contact you before any charge). If you don't upgrade, your account simply pauses. No surprise charges.</div></div>
       <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>Can I switch plans later?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Yes. Once paid plans launch, you can upgrade or downgrade at any time.</div></div>
       <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>How does Dave.AI compare to other legal AI platforms?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Enterprise legal AI platforms are typically built for large firms — high per-seat pricing and long commitments. Dave.AI starts at £49/month for a solo solicitor, is built specifically for the law of England and Wales, and has no lock-in. For larger firms needing 10+ users, we offer custom pricing — just get in touch and we'll put together a proposal.</div></div>
           <div class="faq-item reveal"><div class="faq-q" onclick="toggleFAQ(this)"><span>How does Enterprise pricing work?</span><div class="faq-icon"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div></div><div class="faq-a">Enterprise is for firms with 10 or more users who need a tailored solution. Pricing is agreed based on your team size, usage requirements, and any custom integrations or SLA guarantees you need. Contact us and we'll put together a proposal within 2 working days.</div></div>
@@ -1247,7 +1247,6 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
 .su-pb-dot{width:7px;height:7px;border-radius:50%;background:#3558a8;flex-shrink:0;}
 .su-pb-name{font-size:13px;font-weight:600;color:#0f1f3d;}
 .su-pb-sub{font-size:11px;color:#5d6b8a;}
-.su-pb-price{font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:#3558a8;}
 .su-pb-change{font-size:11px;color:#3558a8;cursor:pointer;margin-top:2px;}
 .su-pb-change:hover{text-decoration:underline;}
 .su-soc-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;}
@@ -1331,7 +1330,7 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
         <div class="su-feat"><div class="su-feat-icon"><svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="#7aaaf8" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></div><div><div class="su-feat-title">Document History</div><div class="su-feat-desc">Saved work is searchable in your history (30 days on Starter).</div></div></div>
       </div>
       <div class="su-plan-box">
-        <div class="su-plan-box-label">Selected plan</div>
+        <div class="su-plan-box-label">Selected plan after trial</div>
         <div class="su-plan-box-row">
           <div class="su-plan-box-name" id="su-lp-name">Pro Plan</div>
           <div class="su-plan-box-price" id="su-lp-price">£149<sub>/mo</sub></div>
@@ -1368,7 +1367,7 @@ document.querySelectorAll('.faq-q').forEach(function(q) {
 
       <!-- Step 2: Account details -->
       <div id="su-s2" class="su-panel" style="display:none">
-        <div class="su-plan-bar"><div class="su-pb-left"><div class="su-pb-dot"></div><div><div class="su-pb-name" id="su-pb-name">Pro Plan</div><div class="su-pb-sub">Free trial · 1 user · 25 AI actions a day</div></div></div><div><div class="su-pb-price" id="su-pb-price">£149/mo</div><div class="su-pb-change" onclick="suGoStep(1)">Change plan</div></div></div>
+        <div class="su-plan-bar"><div class="su-pb-left"><div class="su-pb-dot"></div><div><div class="su-pb-name" id="su-pb-name">Pro Plan</div><div class="su-pb-sub">Free trial · 1 user · 25 AI actions a day</div></div></div><div><div class="su-pb-change" onclick="suGoStep(1)">Change plan</div></div></div>
         <h2 class="su-title">Create your account</h2>
         <p class="su-sub">Sign up with Google or fill in your details below.</p>
         <p class="su-terms-note">By continuing you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
@@ -1623,7 +1622,6 @@ function suGoStep(n) {
     }
     var p=suPlans[suCurPlan];
     document.getElementById('su-pb-name').textContent=p.name;
-    document.getElementById('su-pb-price').textContent=p.price;
     suShow('su-s2'); suSetSteps(2);
   } else if(n===3){
     var d=new Date(); d.setDate(d.getDate()+14);
