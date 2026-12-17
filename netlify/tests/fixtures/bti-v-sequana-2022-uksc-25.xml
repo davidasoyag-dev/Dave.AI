@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://caselaw.nationalarchives.gov.uk/uksc/2022/25/data.xml (BTI 2014 LLC v Sequana SA [2022] UKSC 25), retrieved 2026-12-17.
+     Kept: the six <level class="author"> elements exactly as published (four judges' headings and two section headings inside
+     Lord Hodge's judgment) and a few paragraphs from each judgment, with long paragraphs shortened ("..."). Contains public sector
+     information licensed under the Open Justice Licence v1.0. -->
+<akomaNtoso><judgment name="judgment"><meta><identification source="#tna"><FRBRWork><FRBRthis value="https://caselaw.nationalarchives.gov.uk/uksc/2022/25"/><FRBRdate date="2022-10-05" name="judgment"/><FRBRname value="BTI 2014 LLC v Sequana SA and others"/></FRBRWork></identification></meta>
+<judgmentBody><decision>
+<level class="author">
+	  <content>
+	    <p class="NewSpeech">LORD REED</p>
+	  </content>
+	</level>
+<paragraph eId="lvl_1">
+	  <num style="font-size:13pt">1.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">This appeal raises questions of considerable importance for company law. It concerns the fiduciary duty of directors to act in good faith in the interests of the company. In this context, the interests of the company have until recent times been treated as being the interests of its members as a whole. So understood, the duty has been given statutory expression in a modified form in section 172(1) of the Companies ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_2">
+	  <num style="font-size:13pt">2.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">A number of justifications have been put forward for these approaches. The one which has received most attention in the authorities proceeds on the basis that the ordinary equiparation of the company&#8217;s interests with the members&#8217; interests reflects the fact that it is ordinarily the members who have a proprietary or quasi-proprietary interest in the company&#8217;s assets, based upon their entitlement to ...</p>
+	  </content>
+	</paragraph>
+<level class="author">
+	  <content>
+	    <p class="NewSpeech">LORD BRIGGS (<span style="text-transform:none">with whom Lord Kitchin agrees</span>):</p>
+	  </content>
+	</level>
+<paragraph eId="para_112">
+	  <num style="font-size:13pt">112.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">This appeal provides the first opportunity for this court to address the existence, scope and engagement of an alleged duty of company directors to consider, or to act in accordance with, the interests of the company&#8217;s creditors when the company becomes insolvent, or when it approaches, or is at real risk of, insolvency. It is common ground that, if this duty exists at all, it arises from the common law rather ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_159">
+	  <num style="font-size:13pt">159.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">The main thrust of the respondents&#8217; case on this issue (which is that the creditor duty can never apply to payment of a lawful dividend) is that if the creditor duty is triggered by a real risk of insolvency, by reason of the existence of contingent future liabilities which are unlikely to occur, this would run counter to the basis upon which Part 23 requires future liabilities to be provided for, as ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_202">
+	  <num style="font-size:13pt">202.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">I am more cautious about David Richards LJ&#8217;s third reason. Prejudice to creditors is not, in and of itself, a reason for the recognition of a creditor duty, for the reasons already explained. And the bare probability of insolvency, which may only be temporary, does not of itself make a liquidation probable. It is liquidation rather than insolvency which converts creditors into the main stakeholders in the ...</p>
+	  </content>
+	</paragraph>
+<level class="author">
+	  <content>
+	    <p class="NewSpeech">LORD HODGE:</p>
+	  </content>
+	</level>
+<paragraph eId="para_207">
+	  <num style="font-size:13pt">207.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">I agree, for the reasons given by Lord Briggs and subject to my comments below, that this appeal should be dismissed. I am satisfied that the directors of a company which is insolvent or is bordering on insolvency owe a duty to the company to have proper regard to the interests of its creditors and prospective creditors. In <span style="font-style:italic">Bilta (UK) Ltd v Nazir (No 2) </span>[2015] UKSC 23; [2016] AC 1, para 123 Lord Toulson and I stated:</p>
+	    <block name="embeddedStructure">
+              <embeddedStructure>
+		<level>
+		  <content>
+		    <p class="Quote" style="margin-left:1in">&#8220;It is well established that the fiduciary duties of a director of a company which is insolvent or bordering on insolvency differ from the duties of a [director of a] company which is able to meet its liabilities, because in the case of the former the director&#8217;s duty towards the company requires him to have proper regard for the interest of its creditors and prospective creditors.&#8221;</p>
+		  </content>
+		</level>
+	      </embeddedStructure>
+            </block>
+	    <p class="ParaNoNumber">When a company is insolvent or bordering on insolvency its creditors are recognised as having a form of stakeholding in the company, and its directors from that point must have a proper regard to the interests of the company&#8217;s creditors as a body: ibid para 167. I repeated that view in an obiter passage in MacDonald v Carnbroe Estates Ltd [2019] UKSC 57; 2020 SC (UKSC) 23; [2020] 1 BCLC 419, para 33, in a ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_218">
+	  <num style="font-size:13pt">218.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">The members of the CLRSG, who were working under strict time constraints, were not able to reach agreement on the inclusion in the statutory statement of an obligation to consider the interests of creditors. There was agreement that if there were to be such a statement, the law should be clarified by providing that the duty only arose when the directors ought in the exercise of due care and skill to recognise that a ...</p>
+	    <block name="embeddedStructure">
+              <embeddedStructure>
+		<level>
+		  <content>
+		    <p class="Quote" style="margin-left:1in">&#8220;The advantages and disadvantages of such a principle are very much a matter of commercial judgment, on which we have not been able to reach an agreed view nor, in the time available, to consult on the basis of a clear draft. We recommend that the [Department of Trade and Industry] should do so.&#8221;(Para 3.20)</p>
+		  </content>
+		</level>
+	      </embeddedStructure>
+            </block>
+	    <p class="ParaNoNumber">The precise content of the directors&#8217; statement of duties was in this respect left open, as Arden LJ (as she then was) herself stated: &#8220;Reforming the Companies Act - The Way Ahead&#8221; [2002] JBL 579, 592.</p>
+	  </content>
+	</paragraph>
+<level class="author">
+	  <content>
+	    <p class="ParaHeading1"><span style="font-style:italic;font-weight:normal;text-transform:none">Lady Arden&#8217;s judgment</span></p>
+	  </content>
+	</level>
+<paragraph eId="para_240">
+	  <num style="font-size:13pt">240.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">Lady Arden, who was involved in the work of the CLRSG, has written a substantial judgement covering many aspects of company law. I do not address her judgment in any detail but confine my comments to one matter on which she expresses disagreement with my views.</p>
+	  </content>
+	</paragraph>
+<level class="author">
+	  <content>
+	    <p class="ParaHeading1"><span style="font-style:italic;font-weight:normal;text-transform:none">Lord Reed&#8217;s judgment</span></p>
+	  </content>
+	</level>
+<paragraph eId="para_246">
+	  <num style="font-size:13pt">246.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">Since I drafted this judgment I have had the pleasure of reading Lord Reed&#8217;s lucid and comprehensive judgment which is closely aligned to the conclusions which Lord Briggs and I have reached. I agree with his suggestion that in explaining the rationale for the common law duty it is preferable not to use the language of the earlier case law which may suggest that there is a transfer of a proprietary interest in ...</p>
+	  </content>
+	</paragraph>
+<level class="author">
+	  <content>
+	    <p class="NewSpeech">LADY ARDEN:</p>
+	  </content>
+	</level>
+<paragraph eId="para_248">
+	  <num style="font-size:13pt">248.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">This is as momentous a decision for company law as this Court&#8217;s recent decision in Patel v Mirza [2017] AC 467 was for the law of illegality and whether claims are barred by illegality. These judgments raise fundamental questions. Some major jurisdictions, such as Delaware and many other states in the US, and Canada have taken the view that directors owe no duty to creditors when a company becomes insolvent. ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_332">
+	  <num style="font-size:13pt">332.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in"> In my judgment, the words &#8220;for the benefit of its members as a whole&#8221; in the success duty in section 172(1) do not in any event alter this conclusion. Under section 170(1), all the duties of directors in the statutory statement are &#8220;owed &#8230;to the company&#8221;. This means the company as a whole and as a separate legal entity. Shareholder primacy is about the entitlement to control and to ...</p>
+	  </content>
+	</paragraph>
+<paragraph eId="para_333">
+	  <num style="font-size:13pt">333.</num>
+	  <content>
+	    <p class="ParaApprovedLevel1" style="margin-left:0in;text-indent:0.5in">The decision in Colin Gwyer is in line with my approach. The directors of the insolvent company were in breach of duty for approving for varying motives a compromise which was not in the company&#8217;s best interests. They failed to consider its interests (at all) and/or gave their approval for a collateral purpose. That was the first basis for holding that they were in breach of duty. Leslie Kosmin QC separately ...</p>
+	    <block name="embeddedStructure">
+              <embeddedStructure>
+		<level>
+		  <content>
+		    <p class="Quote" style="margin-left:1in">&#8220; The test of what is a fiduciary duty applied by Millett LJ in Bristol and West Building Society v Mothew can be seen to apply without difficulty to the present case, at least in so far as Mr Howells is concerned. However well-meaning, he did not show single-minded loyalty to the company, nor did he have regard to the interests of the creditors. Mr Palmer, on the other hand, although motivated by what he ...</p>
+		  </content>
+		</level>
+	      </embeddedStructure>
+            </block>
+	  </content>
+	</paragraph>
+</decision></judgmentBody></judgment></akomaNtoso>

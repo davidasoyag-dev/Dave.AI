@@ -372,16 +372,33 @@ async function tReadLegislation(a, clock){
 
 async function tRecent(a, clock){
   const t = a.type === 'primary' ? 'ukpga' : (a.type === 'secondary' ? 'uksi' : '');
+  const q = cleanQuery(a.filter);
+  const filter = q.toLowerCase().split(' ').filter(w => w.length > 2);
+  if(filter.length){
+    // With topic words: search the TITLES of all Acts and SIs from last year and this year, not just the newest 20 items
+    // published (about one day of SIs), which almost never matched (F-20261217-4).
+    const year = new Date().getFullYear();
+    const r = await getText(LEG + '/ukpga+uksi/' + (year - 1) + '-' + year + '/data.feed?title=' + encodeURIComponent(q), 'application/atom+xml', clock.left(6000));
+    if(!isFeed(r)) return 'Could not check recent legislation (legislation.gov.uk ' + (r.text ? 'gave an unexpected response' : 'unavailable') + '). This does not mean nothing has changed.';
+    let rows = entries(r.text).filter(e => !/correction slip/i.test(e.title) && (!t || (legId(e.id) || legId(e.url)).indexOf(t + '/') === 0));
+    rows.sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+    rows = rows.slice(0, 12);
+    const more = Number((r.text.match(/<leg:morePages>(\d+)/) || [])[1] || 0) > 1;
+    const scope = 'Searched titles of ' + (t === 'ukpga' ? 'Acts' : t === 'uksi' ? 'SIs' : 'Acts and SIs') + ' from ' + (year - 1) + '-' + year + ' for "' + q + '"';
+    if(!rows.length) return 'No recent legislation matched. ' + scope + '; titles only, so a change made by an instrument with a different title would not show here.';
+    return 'Recent UK legislation. ' + scope + ' (newest first):\n' +
+      rows.map(e => '- ' + e.title + ' (' + e.date + ') [id: ' + (legId(e.id) || legId(e.url)) + ']').join('\n') +
+      (more ? '\n(More matches exist than were checked: only the first page of results was read.)' : '');
+  }
   const feeds = t ? [t] : ['ukpga', 'uksi'];
   const rs = await Promise.all(feeds.map(f => getText(LEG + '/new/' + f + '/data.feed', 'application/atom+xml', clock.left(4000))));
-  const filter = cleanQuery(a.filter).toLowerCase().split(' ').filter(w => w.length > 2);
   let rows = [];
   rs.forEach(r => entries(r.text).forEach(e => { if(!/correction slip/i.test(e.title)) rows.push(e); }));
   rows.sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  if(filter.length) rows = rows.filter(e => filter.some(w => (e.title + ' ' + e.summary).toLowerCase().indexOf(w) !== -1));
+  const oldest = rows.length ? rows[rows.length - 1].date : '';
   rows = rows.slice(0, 12);
   const down = !rs.every(isFeed);
-  if(rows.length) return 'Newest UK legislation published' + (filter.length ? ' matching "' + filter.join(' ') + '"' : '') + ':\n' +
+  if(rows.length) return 'Newest UK legislation published (newest 20 items of each feed only' + (oldest ? ', back to ' + oldest : '') + '; give filter words to search titles over two years):\n' +
     rows.map(e => '- ' + e.title + ' (' + e.date + ') [id: ' + (legId(e.id) || legId(e.url)) + ']').join('\n') + (down ? '\n(One feed was unavailable, so the list may be incomplete.)' : '');
   return down ? 'Could not check recent legislation (legislation.gov.uk unavailable). This does not mean nothing has changed.' : 'No recent legislation matched.';
 }
@@ -410,17 +427,33 @@ async function tReadJudgment(a, clock){
   const firstPara = body.search(/<paragraph\b/);
   const headnote = decode(firstPara === -1 ? '' : body.slice(0, firstPara)).slice(0, 1400);
   const paras = [];
-  const re = /<paragraph\b[^>]*>([\s\S]*?)<\/paragraph>/g;
-  let m;
+  // Each judge's judgment starts with <level class="author"> ("LORD BRIGGS (with whom Lord Kitchin agrees):"), so every
+  // paragraph is labelled with the judge who wrote it (F-20261217-3). The author level holds only that heading; the match
+  // stops before any <paragraph> in case a judgment ever nests its paragraphs inside it. Other "author" levels are section
+  // headings inside a judgment ("Lady Arden's judgment") and do not change the judge.
+  const re = /<level\b[^>]*class="author"[^>]*>((?:(?!<\/level>|<paragraph\b)[\s\S])*)|<paragraph\b[^>]*>([\s\S]*?)<\/paragraph>/g;
+  let m, judge = '';
+  const judges = [];
   while((m = re.exec(body))){
-    const num = decode((m[1].match(/<num[^>]*>([\s\S]*?)<\/num>/) || [])[1]);
-    const t = decode(m[1].replace(/<num[^>]*>[\s\S]*?<\/num>/, ''));
-    if(t) paras.push((num ? num + ' ' : '') + t);
+    if(m[1] !== undefined){
+      const raw = decode(m[1]);
+      const who = raw.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\s*:\s*$/, '');
+      if(who && (/class="NewSpeech"/.test(m[1]) || /^(LORD|LADY|SIR|DAME|MR|MRS|MS|MISS|THE HON|HHJ|HIS HONOUR|HER HONOUR)\b/.test(who) ||
+        (/:$/.test(raw) && /^(Lord|Lady|Sir|Dame|Mr|Mrs|Ms|Miss|HHJ|His Honour|Her Honour)\b/.test(who)))){
+        judge = who.slice(0, 90);
+        if(judges.indexOf(judge) === -1) judges.push(judge);
+      }
+      continue;
+    }
+    const num = decode((m[2].match(/<num[^>]*>([\s\S]*?)<\/num>/) || [])[1]);
+    const t = decode(m[2].replace(/<num[^>]*>[\s\S]*?<\/num>/, ''));
+    if(t) paras.push((judge ? '[' + judge + '] ' : '') + (num ? num + ' ' : '') + t);
   }
   const focus = cleanQuery(a.focus).toLowerCase().split(' ').filter(w => w.length > 3);
   if(!headnote && !paras.length) return 'Could not read any judgment text at ' + path + '.';
   const intro = name + (date ? ' (' + date + ')' : '') + ' [' + path + '] [' + courtLevel(path) + ']; ' + paras.length + ' paragraphs.\n' +
-    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n';
+    (headnote ? 'SUMMARY/HEADNOTE: ' + headnote + '\n' : '') +
+    (judges.length > 1 ? 'Several judges gave judgments here: each paragraph is labelled [with the judge who wrote it]. One judge\'s reasoning is the decision of the court only where a majority agreed with it.\n' : '') + 'EXTRACT' + (focus.length ? ' (paragraphs mentioning ' + focus.join(', ') + ')' : ' (opening paragraphs)') + ':\n';
   // The closing paragraphs are always kept: that is where the result is usually stated (F-20261208-3).
   // The other paragraphs are fitted to the size limit in relevance order FIRST and only then put back in
   // reading order; cutting after the sort always removed the latest paragraphs, i.e. the court's reasoning.
@@ -661,11 +694,11 @@ function toolDefs(latestNews){
       input_schema: { type: 'object', properties: { id: { type: 'string', description: 'id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, filter: { type: 'string', description: 'optional words to match in section titles, e.g. "notice dismissal"' } }, required: ['id'] } },
     { name: 'read_legislation', description: 'Read the latest wording of one provision on legislation.gov.uk, with its version date, the UK nations it applies in, its commencement and amendment notes, and warnings if any of it is not yet in force or if amendments to it have not yet been applied to the text. Call it several times (in parallel) for several provisions.',
       input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33"' } }, required: ['id', 'provision'] } },
-    { name: 'recent_legislation', description: 'List the newest UK Acts and statutory instruments published, optionally filtered by topic words. Use it to check whether the area has been changed recently.',
-      input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'secondary', 'all'] }, filter: { type: 'string', description: 'topic words, e.g. "employment"' } } } },
+    { name: 'recent_legislation', description: 'Check whether the area has been changed recently. With "filter" topic words it searches the TITLES of all UK Acts and statutory instruments from last year and this year, newest first; without "filter" it lists only the newest 20 items published (about a day of SIs).',
+      input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'secondary', 'all'] }, filter: { type: 'string', description: 'topic words to find in titles, e.g. "employment" (one or two words; every word must be in the title)' } } } },
     { name: 'search_case_law', description: 'Search National Archives Find Case Law (judgments of the UK courts and tribunals) by generic legal topic. Returns names, neutral citations, dates and a path for read_judgment.',
       input_schema: { type: 'object', properties: { query: { type: 'string', description: 'generic legal concepts, e.g. "unfair dismissal reasonable range of responses"' } }, required: ['query'] } },
-    { name: 'read_judgment', description: 'Read the headnote and the most relevant numbered paragraphs of a judgment.',
+    { name: 'read_judgment', description: 'Read the headnote and the most relevant numbered paragraphs of a judgment. Where several judges gave judgments, each paragraph is labelled with its judge.',
       input_schema: { type: 'object', properties: { path: { type: 'string', description: 'the [path: ...] value from search_case_law' }, focus: { type: 'string', description: 'words to find in the judgment, e.g. "redundancy pool selection"' } }, required: ['path'] } }
   ];
   t.push(
@@ -707,7 +740,7 @@ const AGENT_SYSTEM =
   '1. Identify the area of law and the jurisdiction (England and Wales unless the question names Scotland or Northern Ireland).\n' +
   '2. Find the relevant Acts and statutory instruments (search_legislation). Where a long Act is involved, use legislation_contents (with filter words) to locate the right sections rather than guessing section numbers. Retained EU law (now called assimilated law) is on legislation.gov.uk too: the UK GDPR is id eur/2016/679, read with provision "article N"; search for it by its EU title ("General Data Protection Regulation"), not "UK GDPR".\n' +
   '3. READ the current wording of every provision that governs the question with read_legislation: the operative section, its definitions, exceptions, time limits and any commencement or transitional provisions. Do not rely on memory for what the law says. Read several provisions in the same round.\n' +
-  '4. Check whether the area has changed recently (recent_legislation) and note any provision flagged as not yet in force or as having unapplied amendments.\n' +
+  '4. Check whether the area has changed recently (recent_legislation with one or two topic words as filter: it searches the titles of Acts and SIs from the last two years) and note any provision flagged as not yet in force or as having unapplied amendments.\n' +
   '5. Find the leading authorities (search_case_law) and read the relevant paragraphs of the most important judgments (read_judgment with focus words). Prefer recent appellate authority.\n' +
   'JURISDICTION: decide whether the question concerns England and Wales, Scotland or Northern Ireland and never treat them as interchangeable. England and Wales is the default. For Scotland look for Acts of the Scottish Parliament (asp) and Scottish statutory instruments (ssi); for Northern Ireland look for NI legislation (nia, nisi). read_legislation shows the nations each provision applies in; check it matches. The case-law tool covers England and Wales and the UK-wide courts; it does not fully cover Scottish or Northern Irish courts, so say that when it matters.\n' +
   'RANKING: weigh authorities by court level (Supreme Court over Court of Appeal over High Court over tribunals), jurisdiction and legal relevance, not by how recent they are. A newer lower-court decision does not displace a binding higher-court one. Prefer to read the top-level binding authorities.\n' +
