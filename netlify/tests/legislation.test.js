@@ -52,6 +52,24 @@ assert.strictEqual(pending('section-10', range).length, 0);
 assert.strictEqual(pending('regulation-103', range).length, 0);
 assert.strictEqual(pending('section-5', eff('repealed', '<ukm:Section Ref="part-2">Pt. 2</ukm:Section>'), ['part-2']).length, 1);
 assert.strictEqual(pending('section-5', eff('words inserted', '<ukm:Section Ref="part-2">Pt. 2</ukm:Section>'), ['part-2']).length, 0);
+// dotted rule numbers, letter prefixes and schedule paragraphs (F-20261217-2)
+const rr = eff('substituted', '<ukm:SectionRange Start="rule-3.1" End="rule-3.11"></ukm:SectionRange>');
+assert.strictEqual(pending('rule-3.4', rr).length, 1);
+assert.strictEqual(pending('rule-3.11', rr).length, 1);
+assert.strictEqual(pending('rule-3.12', rr).length, 0);
+assert.strictEqual(pending('rule-3', rr).length, 0);
+assert.strictEqual(pending('rule-4.1', rr).length, 0);
+const r34 = eff('words inserted', '<ukm:Section Ref="rule-3.4-2-a">r. 3.4(2)(a)</ukm:Section>');
+assert.strictEqual(pending('rule-3.4', r34).length, 1);
+assert.strictEqual(pending('rule-3.41', r34).length, 0);
+assert.strictEqual(pending('rule-3', r34).length, 0);
+const sa = eff('repealed', '<ukm:SectionRange Start="section-A1" End="section-A5"></ukm:SectionRange>');
+assert.strictEqual(pending('section-a3', sa).length, 1);
+assert.strictEqual(pending('section-3', sa).length, 0);
+const pb = eff('substituted', '<ukm:SectionRange Start="schedule-B1-paragraph-10" End="schedule-B1-paragraph-20"></ukm:SectionRange>');
+assert.strictEqual(pending('schedule-b1-paragraph-14', pb).length, 1);
+assert.strictEqual(pending('schedule-b1-paragraph-21', pb).length, 0);
+assert.strictEqual(pending('schedule-b1', pb).length, 1);       // the whole schedule includes its paragraphs
 
 // ───────── tools and dossier, with a stubbed fetch ─────────
 const feed = entries => '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">' + entries + '</feed>';
@@ -403,6 +421,53 @@ async function main(){
   source = () => reply(503, '');
   d = await research([s86, ['calc_arithmetic', { expression: '2+2' }]], 2);
   has(d, '- read_legislation: Could not retrieve section 86 of ukpga/1996/18');
+
+  // Acts that legislation.gov.uk serves only as a PDF (F-20261217-1). Synthetic page shaped like
+  // legislation.gov.uk/ukpga/2006/46/section/172/data.xml as served on 2026-12-17: metadata, no text.
+  const pdfPage = '<Legislation><ukm:Metadata><dc:title>Companies Act 2006</dc:title><dct:valid>2026-11-27</dct:valid></ukm:Metadata>' +
+    '<?largeData message="the data can not be returned due its size " AltPdf="http://www.legislation.gov.uk/ukpga/2006/46/pdfs/ukpga_20060046_en.pdf"?></Legislation>';
+  source = () => reply(200, pdfPage);
+  out = await run('read_legislation', { id: 'ukpga/2006/46', provision: 'section 172' });
+  assert.ok(out.indexOf('Could not read section 172 of ukpga/2006/46: legislation.gov.uk is at present publishing this Act only as a PDF, so its wording was not checked. Do not retry other sections of this Act.') === 0, out);
+  out = await run('legislation_contents', { id: 'ukpga/2006/46' });
+  assert.ok(out.indexOf('Could not read the contents of ukpga/2006/46: legislation.gov.uk is at present publishing this Act only as a PDF') === 0, out);
+  d = await research([['calc_arithmetic', { expression: '2+2' }], ['read_legislation', { id: 'ukpga/2006/46', provision: 'section 172' }]]);
+  has(d, 'RESEARCH LIMITATIONS');
+  has(d, '- read_legislation: Could not read section 172 of ukpga/2006/46: legislation.gov.uk is at present publishing this Act only as a PDF');
+  // a page that has the text is read as usual even if it carries the instruction
+  source = () => reply(200, page('', []).replace('<Primary>', '<?largeData message="x"?><Primary>'));
+  has(await run('read_legislation', { id: 'ukpga/1996/18', provision: 'section 1' }), 'The wording of this provision');
+
+  // dotted rule numbers, letter prefixes and schedule paragraphs (F-20261217-2). The ids follow the real
+  // data.xml pages for uksi/1998/3132/rule/3.4, uksi/2016/1024/rule/3.2, ukpga/1986/45/section/A3 and
+  // ukpga/1986/45/schedule/B1/paragraph/14, retrieved 2026-12-17.
+  const prov = (ref, num, effects) => '<Legislation><ukm:Metadata><dc:title>Test Rules</dc:title><dct:valid>2026-11-01</dct:valid><ukm:UnappliedEffects>' + (effects || '') + '</ukm:UnappliedEffects></ukm:Metadata>' +
+    '<Secondary><Body><Part id="part-3" RestrictStartDate="2026-10-01"><P1group RestrictStartDate="2025-06-18"><Title>Power to strike out</Title>' +
+    '<P1 id="' + ref + '"><Pnumber>' + num + '</Pnumber><P1para><Text>The court may strike out a statement of case, long enough to be read.</Text></P1para></P1></P1group></Part></Body></Secondary></Legislation>';
+  for(const [provision, id, path, ref, label] of [
+    ['rule 3.4', 'uksi/1998/3132', 'rule/3.4', 'rule-3.4', 'rule 3.4'],
+    ['rule 3.4(2)(a)', 'uksi/1998/3132', 'rule/3.4', 'rule-3.4', 'rule 3.4'],
+    ['Rule 3.5a', 'uksi/1998/3132', 'rule/3.5A', 'rule-3.5A', 'rule 3.5A'],
+    ['rule 3.2', 'uksi/2016/1024', 'rule/3.2', 'rule-3.2', 'rule 3.2'],
+    ['rule 9.12', 'uksi/2010/2955', 'rule/9.12', 'rule-9.12', 'rule 9.12'],
+    ['section A3', 'ukpga/1986/45', 'section/A3', 'section-A3', 'section A3'],
+    ['schedule B1', 'ukpga/1986/45', 'schedule/B1', 'schedule-B1', 'schedule B1'],
+    ['schedule B1 paragraph 14', 'ukpga/1986/45', 'schedule/B1/paragraph/14', 'schedule-B1-paragraph-14', 'schedule B1 paragraph 14'],
+    ['Schedule b1, paragraph 14(2)', 'ukpga/1986/45', 'schedule/B1/paragraph/14', 'schedule-B1-paragraph-14', 'schedule B1 paragraph 14'],
+    ['section 86(1)', 'ukpga/1996/18', 'section/86', 'section-86', 'section 86'],
+    ['section 43B', 'ukpga/1996/18', 'section/43B', 'section-43B', 'section 43B']]){
+    urls = [];
+    source = url => { urls.push(url); return reply(200, prov(ref, '1', eff('words substituted', '<ukm:Section Ref="' + ref + '-1">x</ukm:Section>'))); };
+    out = await run('read_legislation', { id, provision });
+    assert.strictEqual(urls[0], 'https://www.legislation.gov.uk/' + id + '/' + path + '/data.xml', provision);
+    has(out, 'Test Rules, ' + label + ' (legislation.gov.uk page version dated 2025-06-18');
+    has(out, 'UNAPPLIED AMENDMENTS');
+  }
+  // rule 3 is not rule 3.4, and rule 3.4 is not rule 3.41
+  source = () => reply(200, prov('rule-3.41', '3.41'));
+  hasNot(await run('read_legislation', { id: 'uksi/1998/3132', provision: 'rule 3.4' }), 'page version dated');
+  const badProv = await run('read_legislation', { id: 'uksi/1998/3132', provision: 'clause 5' });
+  has(badProv, '"rule 3.4"'); has(badProv, '"schedule B1 paragraph 14"'); has(badProv, '"section A3"');
 }
 
 // The Research prompt must carry the same rule about page version dates in the streaming and the buffered function.
@@ -427,7 +492,12 @@ async function main(){
   const defs = JSON.stringify(s.toolDefs(false));
   has(defs, 'or eur/2016/679');
   has(defs, '\\"article 33\\"');
+  has(defs, '\\"rule 3.4\\"'); has(defs, '\\"schedule B1 paragraph 14\\"'); has(defs, '\\"section A3\\"');
 }
+
+// Both functions tell the user how to get an Act that is published only as a PDF (F-20261217-1).
+['ai-stream.mjs', 'ai-proxy.js'].forEach(f => has(fs.readFileSync(path.join(__dirname, '..', 'functions', f), 'utf8'),
+  'If a limitation says an Act is published only as a PDF, tell the user to open that section on legislation.gov.uk and download the PDF.'));
 
 // The version date shown must be the provision's own, not the whole Act's dct:valid (F-20261206-18).
 // Trimmed from legislation.gov.uk/ukpga/2015/15/section/62/data.xml, retrieved 2026-12-06.
