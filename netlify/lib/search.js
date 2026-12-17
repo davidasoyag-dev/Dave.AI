@@ -161,11 +161,18 @@ async function tSearchLegislation(a, clock){
   return 'No legislation found for "' + q + '". Try the exact Act title or different words.';
 }
 
+// legislation.gov.uk serves some very large Acts (the Companies Act 2006, FSMA 2000) only as a PDF: their data.xml
+// is a 200 page with metadata and a <?largeData message="the data can not be returned due its size" AltPdf=".."?>
+// instruction instead of the text (F-20261217-1). A page that still has the text or contents is read as usual.
+const pdfOnly = x => /<\?largeData\b/.test(x) && !/<(Primary|Secondary|EUPrimary|EUSecondary|EURetained|ContentsItem|ContentsPart)\b/.test(x);
+const PDF_ONLY = what => 'Could not read ' + what + ': legislation.gov.uk is at present publishing this Act only as a PDF, so its wording was not checked. Do not retry other sections of this Act.';
+
 async function tContents(a, clock){
   const id = String(a.id || '').trim();
   if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963.';
   const r = await getText(LEG + '/' + id + '/contents/data.xml', 'application/xml', clock.left(5000));
   if(!r.text) return r.status === 404 ? 'Could not find a contents page for ' + id + ' (check the id with search_legislation).' : 'Could not load the contents page for ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + ').';
+  if(pdfOnly(r.text)) return PDF_ONLY('the contents of ' + id);
   const title = decode((r.text.match(/<ContentsTitle>([\s\S]*?)<\/ContentsTitle>/) || [])[1]);
   const filter = cleanQuery(a.filter).toLowerCase().split(' ').filter(w => w.length > 2);
   const items = []; let part = '', pblock = '';
@@ -198,12 +205,21 @@ async function tContents(a, clock){
 //     <ukm:AffectedProvisions><ukm:Section Ref="section-108-1">..</ukm:Section></ukm:AffectedProvisions>
 //     <ukm:InForceDates><ukm:InForce Applied="false" Prospective="true"/><ukm:InForce Date="2027-01-01" ../>
 // The list covers more than the provision asked for, so match on the structured Ref values.
-// ref is e.g. "section-108" or "schedule-1"; parents are the ids of the Parts etc. around it.
+// ref is e.g. "section-108", "schedule-1", "rule-3.4", "section-a3" or "schedule-b1-paragraph-14" (lower case);
+// parents are the ids of the Parts etc. around it.
+// Key: [kind, letter prefix, number, letters, number after the dot, its letters, paragraph number, its letters].
+// A prefix such as A in section A3 sorts before the plain numbers (Part A1 of the Insolvency Act 1986 comes first).
 function refKey(ref){
-  const m = ref.match(/^(section|regulation|article|rule|schedule)-(\d+)([a-z]*)(?:-|$)/);
-  return m ? [m[1], Number(m[2]), m[3]] : null;
+  const m = ref.match(/^(section|regulation|article|rule|schedule)-([a-z]{0,2})(\d+)([a-z]*)(?:\.(\d+)([a-z]*))?(?:-paragraph-(\d+)([a-z]*))?(?:-|$)/);
+  return m ? [m[1], m[2] || '{', Number(m[3]), m[4], m[5] ? Number(m[5]) : -1, m[6] || '', m[7] ? Number(m[7]) : -1, m[8] || ''] : null;
 }
-const keyOrder = (a, b) => (a[1] - b[1]) || (a[2] < b[2] ? -1 : (a[2] > b[2] ? 1 : 0));
+function keyOrder(a, b){
+  for(let i = 1; i < a.length; i++){
+    if(a[i] < b[i]) return -1;
+    if(a[i] > b[i]) return 1;
+  }
+  return 0;
+}
 function unappliedEffects(xml, ref, parents){
   const target = String(ref || '').toLowerCase();
   if(!target) return [];
@@ -250,7 +266,8 @@ function unappliedEffects(xml, ref, parents){
 // unrelated case. The real dates are in the commentary notes (commentaryNotes below).
 function provisionStart(body, ref){
   if(!ref) return '';
-  const m = new RegExp('\\sid="' + String(ref).replace(/[^A-Za-z0-9-]/g, '') + '"', 'i').exec(body);
+  // ids keep the dot of a rule number (id="rule-3.4"), so it is kept here and escaped
+  const m = new RegExp('\\sid="' + String(ref).replace(/[^A-Za-z0-9.-]/g, '').replace(/\./g, '\\.') + '"', 'i').exec(body);
   if(!m) return '';
   const tagStart = body.lastIndexOf('<', m.index);
   const tag = body.slice(tagStart, body.indexOf('>', m.index) + 1);
@@ -347,16 +364,22 @@ function provisionFromXml(xml, maxChars, ref){
 async function tReadLegislation(a, clock){
   const id = String(a.id || '').trim();
   if(!LEG_ID.test(id)) return 'Invalid id. Use the id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963.';
-  const p = String(a.provision || '').toLowerCase().match(/^(section|regulation|article|rule|schedule|paragraph)\s+(\d{1,4}[a-z]{0,3})\b/);
-  if(!p) return 'Give provision as e.g. "section 86", "regulation 4", "article 3", "rule 12" or "schedule 1" (no sub-section letters).';
+  // Numbers may have a letter prefix (section A3, schedule B1), a dotted part (CPR rule 3.4, Insolvency Rules rule 3.2)
+  // and, for a schedule, one paragraph (schedule B1 paragraph 14) (F-20261217-2)
+  const p = String(a.provision || '').toLowerCase().match(/^(section|regulation|article|rule|schedule|paragraph)\s+((?:[a-z]{1,2})?\d{1,4}[a-z]{0,3}(?:\.\d{1,3}[a-z]{0,3})?)(?![a-z0-9])(?:,?\s+paragraph\s+(\d{1,4}[a-z]{0,3})\b)?/);
+  if(!p) return 'Give provision as e.g. "section 86", "section A3", "regulation 4", "article 3", "rule 3.4", "schedule 1" or "schedule B1 paragraph 14" (no sub-section letters).';
   const kind = p[1] === 'paragraph' ? 'section' : p[1];
-  // legislation.gov.uk paths are case-sensitive: "section/27I" exists, "section/27i" is a 404
-  const num = p[2].toUpperCase();
+  // legislation.gov.uk paths are case-sensitive: "section/27I" exists, "section/27i" is a 404; likewise schedule/B1, rule/3.5A
+  const para = kind === 'schedule' && p[3] ? p[3].toUpperCase() : '';
+  const num = p[2].toUpperCase() + (para ? ' paragraph ' + para : '');
+  const urlPath = kind + '/' + p[2].toUpperCase() + (para ? '/paragraph/' + para : '');
   if(clock.remaining() < 1500) return 'Skipped: the research time limit was reached before ' + kind + ' ' + num + ' of ' + id + ' could be read. Its wording was not checked.';
-  const r = await getText(LEG + '/' + id + '/' + kind + '/' + num + '/data.xml', 'application/xml', clock.left(6000));
+  const r = await getText(LEG + '/' + id + '/' + urlPath + '/data.xml', 'application/xml', clock.left(6000));
   if(!r.text) return r.status === 404 ? 'Could not find ' + kind + ' ' + num + ' in ' + id + ' (check the number with legislation_contents).'
     : 'Could not retrieve ' + kind + ' ' + num + ' of ' + id + ' (' + whyFailed(r, 'legislation.gov.uk') + '). Its wording was not checked.';
-  const d = provisionFromXml(r.text, RESULT_CHARS, kind + '-' + num);
+  if(pdfOnly(r.text)) return PDF_ONLY(kind + ' ' + num + ' of ' + id);
+  // the XML ids use "-" for "/" and keep the dot: rule-3.4, section-A3, schedule-B1-paragraph-14
+  const d = provisionFromXml(r.text, RESULT_CHARS, urlPath.replace(/\//g, '-'));
   if(!d) return 'Could not read ' + kind + ' ' + num + ' in ' + id + '.';
   const head = (d.title || id) + ', ' + kind + ' ' + num +
     (d.since ? ' (legislation.gov.uk page version dated ' + d.since + ': the date of the latest recorded change or annotation to any part of this provision, NOT the date the provision or any sub-paragraph came into force)'
@@ -660,7 +683,7 @@ function toolDefs(latestNews){
     { name: 'legislation_contents', description: 'Show the contents (parts and section titles) of an Act or instrument so you can find the right provisions. Without "filter" it lists the Parts; with "filter" words it lists matching sections.',
       input_schema: { type: 'object', properties: { id: { type: 'string', description: 'id from search_legislation, e.g. ukpga/1996/18, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, filter: { type: 'string', description: 'optional words to match in section titles, e.g. "notice dismissal"' } }, required: ['id'] } },
     { name: 'read_legislation', description: 'Read the latest wording of one provision on legislation.gov.uk, with its version date, the UK nations it applies in, its commencement and amendment notes, and warnings if any of it is not yet in force or if amendments to it have not yet been applied to the text. Call it several times (in parallel) for several provisions.',
-      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33"' } }, required: ['id', 'provision'] } },
+      input_schema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. ukpga/1996/18 or eur/2016/679, or ukpga/Geo5/15-16/20 for an Act from before 1963' }, provision: { type: 'string', description: 'e.g. "section 86", "regulation 4", "schedule 1", "article 33", "rule 3.4", "schedule B1 paragraph 14", "section A3"' } }, required: ['id', 'provision'] } },
     { name: 'recent_legislation', description: 'List the newest UK Acts and statutory instruments published, optionally filtered by topic words. Use it to check whether the area has been changed recently.',
       input_schema: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'secondary', 'all'] }, filter: { type: 'string', description: 'topic words, e.g. "employment"' } } } },
     { name: 'search_case_law', description: 'Search National Archives Find Case Law (judgments of the UK courts and tribunals) by generic legal topic. Returns names, neutral citations, dates and a path for read_judgment.',
