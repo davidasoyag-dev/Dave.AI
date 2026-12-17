@@ -1639,8 +1639,19 @@ function mdToHtmlBase(src, cite){
   if(!src) return '';
   var s = escHtml(src).replace(/\u0001/g, '');
   var lines = s.split('\n');
-  var out = '', list = null;
-  function closeList(){ if(list){ out += '</' + list + '>'; list = null; } }
+  // Open lists, innermost last: {tag, ind}. Each open list has an open <li>, so a nested
+  // list (an indented item) goes inside its parent item, which is valid HTML and Word reads it.
+  var out = '', stack = [];
+  function closeTop(){ var l = stack.pop(); out += '</li></' + l.tag + '>'; }
+  function closeList(){ while(stack.length) closeTop(); }
+  function listItem(tag, ind, num, html){
+    while(stack.length && stack[stack.length-1].ind > ind) closeTop();
+    var top = stack[stack.length-1];
+    if(top && top.ind === ind && top.tag !== tag){ closeTop(); top = stack[stack.length-1]; }
+    if(top && top.ind === ind) out += '</li>';
+    else { out += '<' + tag + (num > 1 ? ' start="' + num + '"' : '') + '>'; stack.push({tag: tag, ind: ind}); }
+    out += '<li' + (tag === 'ol' ? ' value="' + num + '"' : '') + '>' + html;
+  }
   function cells(row){ return row.trim().replace(/^\||\|$/g, '').split('|').map(function(c){ return c.trim(); }); }
   function inline(x){
     var h = x
@@ -1658,10 +1669,14 @@ function mdToHtmlBase(src, cite){
   }
   for(var i = 0; i < lines.length; i++){
     var t = lines[i].trim();
+    var ind = lines[i].match(/^\s*/)[0].replace(/\t/g, '    ').length;
     if(t === ''){
-      // keep a numbered list open across blank lines when the next non-empty line is another numbered item
+      // keep lists open across blank lines when the next non-empty line is another numbered item,
+      // or an indented item that belongs inside the open list
       var nx = i + 1; while(nx < lines.length && lines[nx].trim() === '') nx++;
-      if(!(list === 'ol' && nx < lines.length && /^\d+[.)]\s+/.test(lines[nx].trim()))) closeList();
+      var nt = nx < lines.length ? lines[nx].trim() : '';
+      var keep = stack.length && (/^\d+[.)]\s+/.test(nt) || (/^\s+/.test(lines[nx] || '') && /^[-*•]\s+/.test(nt)));
+      if(!keep) closeList();
       continue;
     }
     // Table: header row + |---| separator + body rows
@@ -1677,9 +1692,10 @@ function mdToHtmlBase(src, cite){
     var h = t.match(/^(#{1,6})\s+(.*)$/);
     if(h){ closeList(); var lvl = Math.min(h[1].length + 2, 6); out += '<h' + lvl + '>' + inline(h[2]) + '</h' + lvl + '>'; continue; }
     var ol = t.match(/^(\d+)[.)]\s+(.*)$/);
-    if(ol){ if(list !== 'ol'){ closeList(); var olN = parseInt(ol[1], 10); out += (olN > 1 ? '<ol start="' + olN + '">' : '<ol>'); list = 'ol'; } out += '<li>' + inline(ol[2]) + '</li>'; continue; }
+    // keep the number as written (value=), so sub-points or gaps don't renumber later clauses
+    if(ol){ listItem('ol', ind, parseInt(ol[1], 10), inline(ol[2])); continue; }
     var ul = t.match(/^[-*•]\s+(.*)$/);
-    if(ul){ if(list !== 'ul'){ closeList(); out += '<ul>'; list = 'ul'; } out += '<li>' + inline(ul[1]) + '</li>'; continue; }
+    if(ul){ listItem('ul', ind, 0, inline(ul[1])); continue; }
     // Disclaimer / note line -> styled caveat box
     var lo = t.toLowerCase();
     if(lo.indexOf('qualified solicitor') !== -1 || lo.indexOf('seek legal advice') !== -1 || lo.indexOf('should be verified') !== -1 || /^(note|disclaimer)\s*[:\-]/.test(lo)){
