@@ -614,23 +614,44 @@ function calcRedundancy(a){
   if(dob && end !== end0) age = completeYears(dob, end);
   const totalYears = Math.floor(serviceMonths(start, end) / 12), years = Math.min(20, totalYears);
   if(totalYears < 2) return 'CALCULATION: statutory redundancy pay\n' + ext + 'Service to the relevant date is ' + totalYears + ' complete year(s). Statutory redundancy pay needs at least 2 years\' continuous service (Employment Rights Act 1996 s.155), so the statutory amount is £0.00.';
-  const rows = []; let weeks = 0;
-  for(let i = 0; i < years; i++){
-    // A year counts at the band the employee was in for the WHOLE year, i.e. the age at its start (s.162(2))
-    const ys = addMonths(end, -12 * (i + 1));
-    const ageStart = dob ? completeYears(dob, ys) : age - (i + 1);
-    const m = ageStart >= 41 ? 1.5 : (ageStart >= 22 ? 1 : 0.5);
-    rows.push('  Year ' + (i + 1) + ' back (from ' + iso(ys) + '): age at start ' + ageStart + ' -> ' + m + ' week(s)');
-    weeks += m;
-  }
+  // ageAtEnd: age at the relevant date (ignored when dob is given)
+  const work = (ageAtEnd, indent) => {
+    const rows = []; let weeks = 0;
+    for(let i = 0; i < years; i++){
+      // A year counts at the band the employee was in for the WHOLE year, i.e. the age at its start (s.162(2))
+      const ys = addMonths(end, -12 * (i + 1));
+      const ageStart = dob ? completeYears(dob, ys) : ageAtEnd - (i + 1);
+      const m = ageStart >= 41 ? 1.5 : (ageStart >= 22 ? 1 : 0.5);
+      rows.push(indent + 'Year ' + (i + 1) + ' back (from ' + iso(ys) + '): age at start ' + ageStart + ' -> ' + m + ' week(s)');
+      weeks += m;
+    }
+    return { rows: rows, weeks: weeks };
+  };
   const used = cap !== null ? Math.min(pay, cap) : pay;
+  // Without a date of birth, age_at_dismissal is the age at the ORIGINAL dismissal date. If s.145(5)-(6) moved the
+  // relevant date later, a birthday in between makes the age at the relevant date one higher, so give both figures.
+  const payLine = 'Weekly pay: ' + money(pay) + (cap !== null ? '; statutory cap supplied: ' + money(cap) + (pay > cap ? ' (cap applies, so ' + money(cap) + ' is used)' : ' (not exceeded)') : '; NO statutory weekly cap was supplied, so none has been applied: check the current limit, which rises each April') + '\n';
+  let body;
+  if(!dob && end !== end0){
+    const lo = work(age, '    '), hi = work(age + 1, '    ');
+    const span = 'after ' + iso(end0) + ' and on or before ' + iso(end);
+    const fig = r => '    Total: ' + r.weeks + ' week(s); statutory redundancy pay: ' + r.weeks + ' x ' + money(used) + ' = ' + money(r.weeks * used) + '\n';
+    body = payLine +
+      'TWO POSSIBLE FIGURES: age_at_dismissal (' + age + ') is the age at the dismissal date ' + iso(end0) + ', but the relevant date was moved to ' + iso(end) + ', so the age at the relevant date is ' + age + ' or ' + (age + 1) + '. Which figure applies depends on whether the employee\'s birthday falls ' + span + '.\n' +
+      'A) No birthday ' + span + ' (age ' + age + ' at the relevant date):\n' + lo.rows.join('\n') + '\n' + fig(lo) +
+      'B) Birthday ' + span + ' (age ' + (age + 1) + ' at the relevant date):\n' + hi.rows.join('\n') + '\n' + fig(hi) +
+      (lo.weeks === hi.weeks ? 'Both give the same amount here.\n' : '') +
+      'Give date_of_birth for one exact figure. In each case, age at the start of each year was taken as the age at the relevant date minus one for each year back.';
+  } else {
+    const one = work(age, '  ');
+    body = one.rows.join('\n') + '\nTotal: ' + one.weeks + ' week(s)\n' + payLine +
+      'Statutory redundancy pay: ' + one.weeks + ' x ' + money(used) + ' = ' + money(one.weeks * used) + '\n' +
+      (dob ? 'Ages were worked out from the date of birth supplied.' : 'Age at the start of each year was taken as the age at the dismissal date (age_at_dismissal, ' + age + '; here the relevant date is the dismissal date) minus one for each year back. With a date of birth it can be checked exactly.');
+  }
   return 'CALCULATION: statutory redundancy pay (Employment Rights Act 1996 s.162)\n' + ext +
     'Service: ' + iso(start) + ' to the relevant date ' + iso(end) + ' = ' + totalYears + ' complete year(s), counting both the first and last day (s.211(1))' + (totalYears > 20 ? ' (only the last 20 count, s.162(3))' : '') + '\n' +
     'Rule applied (s.162(2)): reckoning back from the relevant date, 1.5 weeks\' pay for a year in which the employee was not below 41 throughout (age at the start of that year is 41 or more), 1 week for a year not below 22 throughout (and not within the 1.5 band), and half a week for any other year.\n' +
-    rows.join('\n') + '\nTotal: ' + weeks + ' week(s)\n' +
-    'Weekly pay: ' + money(pay) + (cap !== null ? '; statutory cap supplied: ' + money(cap) + (pay > cap ? ' (cap applies, so ' + money(cap) + ' is used)' : ' (not exceeded)') : '; NO statutory weekly cap was supplied, so none has been applied: check the current limit, which rises each April') + '\n' +
-    'Statutory redundancy pay: ' + weeks + ' x ' + money(used) + ' = ' + money(weeks * used) + '\n' +
-    (dob ? 'Ages were worked out from the date of birth supplied.' : 'Age at the start of each year was taken as the age at the relevant date minus one for each year back (this does not depend on the exact birthday). With a date of birth it can be checked exactly.');
+    body;
 }
 
 function calcTimeLimit(a){

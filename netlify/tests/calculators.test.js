@@ -110,6 +110,24 @@ has(withShort({ notice_given_date: '2026-12-01' }), 'to the relevant date 2027-0
 has(withShort({ notice_given_date: '2026-09-01' }), 'Relevant date not moved from 2026-12-29');
 // No notice at all: counted from the date employment ended
 has(withShort({ payment_in_lieu: true, dismissal_date: '2026-12-01' }), 'to the relevant date 2027-02-16 = 11 complete year');
+// Moved relevant date and age (F-20261218-1): age_at_dismissal is the age at the dismissal date, so without a date of
+// birth both possible figures are given; with one, the exact figure (41 at dismissal, 42 at the moved relevant date)
+const movedAge = { age_at_dismissal: 41, start_date: '2010-01-01', dismissal_date: '2026-03-31', payment_in_lieu: true, weekly_pay: 500, weekly_pay_cap: 751 };
+const withDob = c.calcRedundancy(Object.assign({}, movedAge, { date_of_birth: '1984-05-01' }));
+has(withDob, 'to the relevant date 2026-06-23');
+has(withDob, 'Statutory redundancy pay: 16.5 x £500.00 = £8,250.00');
+assert.ok(withDob.indexOf('£8,000.00') === -1, 'DOB result must be one exact figure:\n' + withDob);
+const noDob = c.calcRedundancy(movedAge);
+has(noDob, 'TWO POSSIBLE FIGURES');
+has(noDob, '= £8,000.00');
+has(noDob, '= £8,250.00');
+has(noDob, 'after 2026-03-31 and on or before 2026-06-23');
+has(noDob, 'Give date_of_birth for one exact figure');
+assert.ok(noDob.indexOf('Statutory redundancy pay: ') === -1, 'no single headline figure without date_of_birth:\n' + noDob);
+// Relevant date not moved: one figure, and the age is stated to be at the dismissal date
+const notMoved = c.calcRedundancy({ age_at_dismissal: 43, start_date: '2014-10-27', dismissal_date: '2026-10-27', weekly_pay: 620, weekly_pay_cap: 751 });
+has(notMoved, 'age at the dismissal date');
+assert.ok(notMoved.indexOf('TWO POSSIBLE FIGURES') === -1);
 // Refusals start with "Give " so that failed results can be detected
 assert.ok(withShort({ notice_shorter_than_statutory: true }).indexOf('Give ') === 0);
 assert.ok(withShort({ payment_in_lieu: true, notice_shorter_than_statutory: true }).indexOf('Give ') === 0);
