@@ -133,4 +133,8 @@ assert.ok(withShort({ notice_shorter_than_statutory: true }).indexOf('Give ') ==
 assert.ok(withShort({ payment_in_lieu: true, notice_shorter_than_statutory: true }).indexOf('Give ') === 0);
 assert.ok(withShort({ notice_given_date: '2027-01-05' }).indexOf('Give ') === 0);
 assert.ok(withShort({ notice_given_date: '1 December' }).indexOf('Give ') === 0);
+// F-20261220-1: dismissal before 1 Oct 2026 with ACAS dates. Old three-month rule: 2 Jun + 21 days = 23 Jun, then s.207B(4)
+// one month after Day B = 10 Jul. New six-month rule: 2 Sep + 21 days = 23 Sep. Research must run both when unsettled.
+has(c.calcTimeLimit({ event_date: '2026-03-03', months: 3, ec_day_a: '2026-05-20', ec_day_b: '2026-06-10' }), 'Friday 10 July 2026');
+has(c.calcTimeLimit({ event_date: '2026-03-03', months: 6, ec_day_a: '2026-05-20', ec_day_b: '2026-06-10' }), 'Wednesday 23 September 2026');
 console.log('all calculator tests passed');
