@@ -137,4 +137,10 @@ assert.ok(withShort({ notice_given_date: '1 December' }).indexOf('Give ') === 0)
 // one month after Day B = 10 Jul. New six-month rule: 2 Sep + 21 days = 23 Sep. Research must run both when unsettled.
 has(c.calcTimeLimit({ event_date: '2026-03-03', months: 3, ec_day_a: '2026-05-20', ec_day_b: '2026-06-10' }), 'Friday 10 July 2026');
 has(c.calcTimeLimit({ event_date: '2026-03-03', months: 6, ec_day_a: '2026-05-20', ec_day_b: '2026-06-10' }), 'Wednesday 23 September 2026');
+// F-20261220-1: deadline questions with dates trigger the calculator-only round; others do not
+const ask = q => c.needsDeadlineCalc([{ role: 'user', content: q }]);
+assert.ok(ask('Dismissed on 3 March 2026, ACAS 20 May 2026. What is the last day to present an unfair dismissal claim?'));
+assert.ok(ask('EDT 2026-03-03: what is the time limit for a tribunal claim?'));
+assert.ok(!ask('What is the time limit for an unfair dismissal claim?'));
+assert.ok(!ask('What notice is due after 5 years of service, starting 3 March 2021?'));
 console.log('all calculator tests passed');
