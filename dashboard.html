@@ -2187,7 +2187,7 @@ function vDocChat(){
     '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px"><div><div class="view-title">Ask a Doc</div><div class="view-sub'+(loaded?' sub-hide-m':'')+'">Upload or paste a contract, then ask questions about it in plain English.</div></div>'+(loaded?'<button class="btn btn-g" style="white-space:nowrap" onclick="dcReset()">New document</button>':'')+'</div>' +
     (loaded
       ? '<div style="flex-shrink:0;background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px"><svg width="14" height="14" fill="none" stroke="var(--blue2)" stroke-width="1.8" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><strong style="color:var(--text)">'+escHtml(dcName||'Document')+'</strong> · '+dcDoc.length.toLocaleString()+' characters loaded</div>' +
-        (dcNotice.msg && dcNotice.doc===dcDoc ? '<div id="dc-notice" style="flex-shrink:0;font-size:12px;line-height:1.5;color:#8a5a00;margin:-4px 0 12px">'+escHtml(dcNotice.msg)+'</div>' : '') +
+        (dcNotice.msg && dcNotice.doc===dcDoc ? '<div id="dc-notice" role="note" tabindex="0" aria-label="About this file" style="flex-shrink:0;max-height:30vh;overflow-y:auto;white-space:pre-line;overflow-wrap:anywhere;font-size:12px;line-height:1.5;color:#8a5a00;margin:-4px 0 12px">'+escHtml(dcNotice.msg)+'</div>' : '') +
         '<div class="chat-msgs" id="dcmsgs" style="flex:1;overflow-y:auto;padding-bottom:10px"></div>' +
         '<div style="flex-shrink:0;padding-top:12px;border-top:1px solid var(--border);margin-top:10px"><div style="display:flex;gap:8px;align-items:flex-end"><textarea class="chat-inp" id="dci" rows="2" aria-label="Ask about this document" placeholder="'+(_dcBusy?'Working on your question…':'Ask about this document… e.g. what is the notice period?')+'"'+(_dcBusy?' disabled':'')+' oninput="autoGrow(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing&&!matchMedia(\'(pointer:coarse)\').matches){event.preventDefault();doDocChat();}"></textarea>'+micBtn('dci','dc-mic')+'<button class="btn btn-p" onclick="doDocChat()" id="dcbtn" aria-label="Send question"'+(_dcBusy?' disabled':'')+'><svg aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div><div class="enter-hint">Enter to send, Shift+Enter for a new line</div></div>'
       : '<div class="card">' + confNoticeHtml() + '<div class="tabs"><button class="tab on" onclick="dcTab(\'upload\',this)">Upload file</button><button class="tab" onclick="dcTab(\'paste\',this)">Paste text</button></div>' +
@@ -2479,6 +2479,100 @@ function docxHasHiddenText(x){
   }
   return false;
 }
+// F-20261205-6: a WARNING (never a refusal) that shows white text and invisible characters found in an uploaded file.
+// The words come from an untrusted file: display them only through escHtml() or textContent, and never add them to
+// what is sent to the AI. The scans read the file in one pass, so a long document stays quick.
+var HIDDEN_SHOW_MAX = 300; // most characters of found text shown in one warning
+function xmlText(s){
+  return String(s).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(lt|gt|amp|quot|apos));/gi, function(all, d, h, n){
+    if(n) return { lt:'<', gt:'>', amp:'&', quot:'"', apos:"'" }[n.toLowerCase()];
+    var c = d ? parseInt(d, 10) : parseInt(h, 16);
+    return c <= 0x10FFFF ? String.fromCodePoint(c) : all;
+  });
+}
+// One line of plain text: no line breaks, control, zero-width or text-direction characters that could disguise the warning.
+function hiddenClean(s){
+  return s.replace(/[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\u{E0000}-\u{E01EF}]/gu, '')
+          .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/[\u201c\u201d]/g, '"').trim();
+}
+// Quotes the found pieces (repeats once), cut at HIDDEN_SHOW_MAX characters with a clear "and more". '' if nothing is visible.
+function hiddenQuote(items){
+  var seen = Object.create(null), out = [], total = 0, left = HIDDEN_SHOW_MAX;
+  items.forEach(function(it){
+    var t = hiddenClean(it);
+    if(!t || seen[t]) return;
+    seen[t] = true; total += t.length;
+    if(left <= 0) return;
+    out.push('\u201c' + (t.length > left ? t.slice(0, left).replace(/[\ud800-\udbff]$/, '') + '\u2026' : t) + '\u201d');
+    left -= t.length;
+  });
+  return out.join('; ') + (total > HIDDEN_SHOW_MAX ? ' and more (' + total.toLocaleString() + ' characters in total)' : '');
+}
+// Text of runs coloured white or nearly white (w:color with red, green and blue all E6 or above), joined across
+// neighbouring runs of a paragraph. Colours set by a style, theme or shading are not looked up. Paragraph-mark colour,
+// the old formatting in a tracked format change, and mc:Choice (mammoth reads only the mc:Fallback copy) are skipped.
+function docxPaleText(x){
+  var re = /<(\/?)(w:(?:pPr|p|rPrChange|r|t|color|tab|br|cr)|mc:Choice)(?=[\s\/>])([^<>]*)>([^<]*)/g;
+  var skip = { 'w:pPr': 0, 'w:rPrChange': 0, 'mc:Choice': 0 }, runs = [], cur = '', out = [], m;
+  var flush = function(){ if(cur.trim()) out.push(cur); cur = ''; };
+  while((m = re.exec(x))){
+    var tag = m[2], open = !m[1], self = m[3].slice(-1) === '/', top = runs[runs.length - 1];
+    if(tag in skip){ if(!self) skip[tag] = Math.max(0, skip[tag] + (open ? 1 : -1)); continue; }
+    if(skip['w:pPr'] || skip['w:rPrChange'] || skip['mc:Choice']) continue;
+    if(tag === 'w:p') flush();
+    else if(tag === 'w:r'){ if(!open) runs.pop(); else if(!self) runs.push({ pale: false }); }
+    else if(tag === 'w:color'){
+      var v = /\sw:val\s*=\s*["']([^"']*)/.exec(m[3]);
+      if(open && top) top.pale = !!v && /^(?:(?:E[6-9A-F]|F[0-9A-F])){3}$/i.test(xmlText(v[1]).trim());
+    }
+    else if(tag === 'w:t'){
+      if(!open || self) continue;
+      var t = xmlText(m[4]);
+      if(top && top.pale) cur += t;
+      else if(t.trim()) flush();
+      else if(cur) cur += t;
+    }
+    else if(cur) cur += ' '; // tab or line break
+  }
+  flush();
+  return out;
+}
+// Resolves the white-text warning for a .docx, or '' (also when the scan can't run). Never rejects.
+function docxPaleNotice(buf){
+  return Promise.resolve().then(function(){ return docxMainXml(buf); }).then(function(x){
+    var q = x ? hiddenQuote(docxPaleText(x)) : '';
+    return q ? 'Check this Word file: some of its text is white or nearly white, so you may not see it on the page, but the AI can read it. This is often harmless, such as a white heading on a dark background. This check does not catch every way of hiding text. Text found: ' + q : '';
+  }).catch(function(){ return ''; });
+}
+// Warning for invisible characters in the text read from any file, or ''. Never throws.
+// - Unicode tag characters (U+E0000-E007F) copy the keyboard characters invisibly, so they are decoded and shown. The
+//   England, Scotland and Wales flag emoji are the one normal use and are left out.
+// - Zero-width characters and variation selectors are normal one or two at a time (emoji, some scripts, line-break
+//   hints, a leading BOM), so only 8 or more in a row are reported, which is how they are used to carry hidden data.
+function invisibleNotice(text){
+  try {
+    var tags = [], end = -1, blank = 0, near = '', m;
+    var re = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}|[\u{E0000}-\u{E007F}]+|[\u200b-\u200d\u2060-\u2064\ufeff\ufe00-\ufe0f\u{E0100}-\u{E01EF}]{8,}/gu;
+    while((m = re.exec(text))){
+      var c = m[0].codePointAt(0), words = '';
+      if(c === 0x1F3F4) continue;
+      if(c >= 0xE0000 && c <= 0xE007F) words = Array.from(m[0], function(ch){ var a = ch.codePointAt(0) - 0xE0000; return a >= 32 && a < 127 ? String.fromCharCode(a) : ''; }).join('');
+      var joins = end !== -1 && m.index - end <= 20;
+      if(words.trim() || (words && joins)){
+        if(joins) tags[tags.length - 1] += words; // one message spread between visible letters
+        else tags.push(words);
+        end = m.index + m[0].length;
+      } else {
+        if(!blank) near = hiddenClean(text.slice(Math.max(0, m.index - 40), m.index).replace(/^[\udc00-\udfff]/, ''));
+        blank += Array.from(m[0]).length;
+      }
+    }
+    var q = hiddenQuote(tags), out = [];
+    if(q) out.push('Check this file: it contains invisible characters that spell out words. You cannot see them on the page, but the AI may be able to read them. This check does not catch every way of hiding text. Hidden words: ' + q);
+    if(blank) out.push('Check this file: it contains ' + blank.toLocaleString() + ' invisible characters that Dave.AI cannot turn into words. You cannot see them on the page, but they are part of the text the AI reads.' + (near ? ' The first ones come just after: \u201c' + near + '\u201d' : ''));
+    return out.join('\n');
+  } catch(e){ return ''; }
+}
 // Resolves TRACKED_MSG / HIDDEN_MSG when the .docx must be fixed first, otherwise null. Never rejects:
 // if the scan itself fails, it resolves null so the file is read exactly as before.
 function docxCheck(buf){
@@ -2592,7 +2686,11 @@ function extractFileText(file){
   var name = (file.name||'').toLowerCase();
   if(!/\.(txt|pdf|docx)$/.test(name)) return Promise.reject(new Error(FILE_TYPE_MSG));
   var lib = name.endsWith('.pdf') ? 'vendor/pdf.min.js' : (name.endsWith('.docx') ? 'vendor/mammoth.browser.min.js' : null);
-  return (lib ? loadScript(lib) : Promise.resolve()).then(function(){ return readFileText(file); });
+  return (lib ? loadScript(lib) : Promise.resolve()).then(function(){ file.docxNotice = ''; return readFileText(file); }).then(function(text){
+    var inv = invisibleNotice(text); // shown to the user only: the text itself is returned unchanged
+    if(inv) file.docxNotice = inv + (file.docxNotice ? '\n' + file.docxNotice : '');
+    return text;
+  });
 }
 function readFileText(file){
   var name = (file.name||'').toLowerCase();
@@ -2633,7 +2731,7 @@ function readFileText(file){
               var moved = (res.messages || []).some(function(m){ return /w:move(From|To)\b/.test(String(m && m.message)); });
               if(moved){ reject(new Error(TRACKED_MSG)); return; }
               // What mammoth left out goes on the File object, so the resolved text stays a plain string for every caller
-              return docxNotice(buf).then(function(note){ file.docxNotice = note; resolve(res.value); });
+              return Promise.all([docxPaleNotice(buf), docxNotice(buf)]).then(function(notes){ file.docxNotice = notes.filter(Boolean).join('\n'); resolve(res.value); });
             });
           }).catch(reject);
         };
@@ -2667,7 +2765,7 @@ function rvLoad(f){
     rvFileText = (text||'').trim();
     rvFileName = rvFileText ? String(f.name||'') : '';
     if(fn){
-      if(rvFileText){ fn.textContent = f.name + ' · ' + rvFileText.length.toLocaleString() + ' characters read'; if(f.docxNotice){ var nt = document.createElement('div'); nt.style.cssText = 'margin-top:6px;line-height:1.5;color:#8a5a00'; nt.textContent = f.docxNotice; fn.appendChild(nt); announceStatus(f.docxNotice); } }
+      if(rvFileText){ fn.textContent = f.name + ' · ' + rvFileText.length.toLocaleString() + ' characters read'; if(f.docxNotice){ var nt = document.createElement('div'); nt.style.cssText = 'margin-top:6px;line-height:1.5;color:#8a5a00;white-space:pre-line;overflow-wrap:anywhere'; nt.textContent = f.docxNotice; fn.appendChild(nt); announceStatus(f.docxNotice); } }
       else { fn.textContent = f.name + ' · no text found (is it a scanned image?)'; }
     }
     if(rvFileText && fn && document.body.contains(fn)) rvStaleOut(String(f.name||'') || 'the uploaded file'); // still on the same Review screen
