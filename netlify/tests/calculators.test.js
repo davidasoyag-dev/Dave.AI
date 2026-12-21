@@ -143,4 +143,207 @@ assert.ok(ask('Dismissed on 3 March 2026, ACAS 20 May 2026. What is the last day
 assert.ok(ask('EDT 2026-03-03: what is the time limit for a tribunal claim?'));
 assert.ok(!ask('What is the time limit for an unfair dismissal claim?'));
 assert.ok(!ask('What notice is due after 5 years of service, starting 3 March 2021?'));
-console.log('all calculator tests passed');
+
+// ───────── which questions force the calculator, and which only get the "no date calculated" line (F-20261221-2, -3, -4) ─────────
+const kind = msgs => c.deadlineQuestion([].concat(msgs).map(q => ({ role: 'user', content: q })));
+const expectKind = (msgs, dated, force) => assert.deepStrictEqual(kind(msgs), { dated, force }, JSON.stringify(msgs));
+// Employment tribunal deadlines with a full date: forced
+[
+  'Dismissed on 3 March 2026. How long does she have to bring a claim?',
+  'Dismissed 3 March 2026, when must the ET1 be submitted?',
+  'Dismissed 3 March 2026. When must the ET1 be presented by?',
+  'dismissed 3/3/26, what is the deadline for a tribunal claim?',
+  'Is my client still in time? Dismissed on the 3rd of March 2026',
+  'Dismissed on the 3rd of March 2026, what is the last day to claim?',
+  'EDT was April 10, 2026. What is the last day to claim?',
+  'dismissed on March 3, 2026. What is the last day to claim?',
+  'What are the time limits? Dismissed 3 March 2026',
+  'List the deadlines: dismissed 3 March 2026, ACAS 20 May 2026 to 10 June 2026',
+  'EDT 03.03.2026, what is the deadline?',
+  'EDT 3/3/26, what is the deadline?',
+  'Dismissed 3 March 2026. Can she still bring a claim?',
+  'Resigned on 3 March 2026. How long does he have to bring a claim?',
+  'Dismissed 3 March 2026. When does time run out?',
+  "Dismissed 3 March '26, last day to claim?",
+  'Dismissed 3-Mar-2026, last day to claim?',
+  'Dismissed 3 March 2026. What is her last day to claim?',
+  'Dismissed 3 March 2026. What is the last day to claim if her appeal was rejected on 20 March 2026?',
+  'Dismissed 3 March 2026; her internal appeal was rejected on 20 March 2026. What is the last day to claim unfair dismissal?',
+  'Dismissed 3 March 2026 in breach of contract. What is the deadline for an unfair dismissal claim?'
+].forEach(q => expectKind(q, true, true));
+// Other deadlines with a date: never forced, even where they mention a tribunal or a dismissal
+[
+  'Tribunal decision sent to parties 3 December 2026. What is the deadline to appeal to the EAT?',
+  'Unfair dismissal claim rejected by the tribunal, judgment sent 3 December 2026. How long do we have to appeal?',
+  'The tribunal dismissed her claim on 3 December 2026. What is the last day to challenge it?',
+  'Claim form served on 7 December 2026, last day to file acknowledgment of service?',
+  'Claim form served on 2 November 2026. What is the deadline for filing the defence?',
+  'County court claim about a dismissal served on 2 November 2026. What is the deadline for filing the defence?',
+  'Possession order made on 3 December 2026. What is the last day to appeal?',
+  'Possession order made on 3 December 2026 after the tribunal hearing. What is the time limit to challenge it?',
+  'Tribunal ordered on 3 March 2026: what is the deadline to exchange documents?',
+  'Tribunal judgment 3 December 2026 on dismissal. What is the time limit to pay the award?',
+  'Tribunal hearing on 3 December 2026. What is the deadline for costs?',
+  'Rent tribunal decision 3 December 2026, last day to challenge?',
+  'Contract breached on 4 May 2021: what is the limitation period?',
+  'Contract breached on 4 May 2021, and the manager was dismissed. What is the limitation period?',
+  'ET1 sent to the employer on 3 December 2026. When must the ET3 be filed?',
+  'Dismissed 3 March 2026. What is the deadline for an interim relief application?'
+].forEach(q => expectKind(q, true, false));
+// A date without a year is not enough to calculate from, but the answer must not state a last day
+expectKind('Dismissed 3 March, ACAS 20 May to 10 June. Last day to claim?', true, false);
+// Not deadline questions, or no date at all
+[
+  'What is the notice period under s.86?',
+  'Is a contract dated 3 March 2026 enforceable without a signature?',
+  'How long must she have worked to claim unfair dismissal? She started on 3 March 2026.',
+  'Her last day of employment was 3 March 2026 and she was dismissed. What notice pay is due?',
+  'Notice of dismissal given 3 March 2026. What is her last day?',
+  'Does clause 3.3.26 set a deadline?',
+  'What is the time limit for an unfair dismissal claim?'
+].forEach(q => expectKind(q, false, false));
+// Follow-ups use the earlier user messages
+const first = 'Dismissed on 3 March 2026, ACAS 20 May 2026 to 10 June 2026. What is the last day to claim unfair dismissal?';
+[
+  [first, 'What if Day B was 20 June instead?'],
+  [first, 'and if Day B was 12 June?'],
+  [first, 'What if it was 20 June 2026 instead?'],
+  [first, 'What notice was she due?', 'What if Day B was 20 June instead?'],
+  ['She was dismissed on 3 March 2026. Was it fair?', 'What is the last day for her to bring a claim?'],
+  [first, 'Actually Day B was 20 June'],
+  [first, 'Sorry, she was dismissed on 5 March 2026'],
+  [first, 'So what is the deadline now?']
+].forEach(m => expectKind(m, true, true));
+// An unrelated later question must not pick up the old date
+[
+  [first, 'What is the time limit for appealing to the EAT?'],
+  [first, 'What is the deadline for filing company accounts?'],
+  [first, 'How long do they have to file accounts at Companies House?'],
+  [first, 'How long does he have to respond to a subject access request?'],
+  [first, 'What notice must an employer give?'],
+  [first, 'What if the lease was signed on 20 June 2026?'],
+  [first, 'A lease was signed on 20 June 2026. Is it valid?']
+].forEach(m => expectKind(m, false, false));
+expectKind([first, 'Contract breached on 4 May 2021. What is the limitation period?'], true, false);
+expectKind(['Tribunal decision sent 3 December 2026. What is the deadline to appeal to the EAT?', 'What if it was 5 December 2026 instead?'], true, false);
+
+// ───────── calc_arithmetic refuses dates; ordinary sums still work (F-20261221-4) ─────────
+['2026-12-03 + 42', '03/12/2026 + 42', '3/12/2026', '3.12.2026 + 1', '03-12-2026 + 42', '03/12/26 + 42', '2026/12/03 + 14'].forEach(expression => {
+  const out = c.calcArithmetic({ expression });
+  assert.ok(out.indexOf('Could not') === 0, expression + ' -> ' + out);
+  assert.strictEqual(c.resultKind('calc_arithmetic', out), 'failed');
+});
+[['2026 - 2021', '= 5'], ['5000 - 20 - 10', '= 4970'], ['2026 - 12 - 3', '= 2011'], ['31200/12/4', '= 650'], ['20/12/52', '= 0.032051'], ['620.50 * 13.5', '= 8376.75'], ['12000-10-20', '= 11970']]
+  .forEach(x => has(c.calcArithmetic({ expression: x[0] }), x[1]));
+
+// ───────── the model is told what the calculator is for ─────────
+const limitTool = c.toolDefs(false).filter(t => t.name === 'calc_time_limit')[0];
+has(limitTool.description, 'EMPLOYMENT TRIBUNAL claims only');
+// The two research prompts must stay the same, and every no-material notice must carry the no-date rule
+const fs = require('fs'), path = require('path');
+const source = f => fs.readFileSync(path.join(__dirname, '..', 'functions', f), 'utf8');
+const RULE = 'say the exact date was not calculated, give no calendar date as the deadline, and ask for any missing dates (with the year)';
+const prompts = ['ai-stream.mjs', 'ai-proxy.js'].map(f => {
+  const text = source(f);
+  const notices = text.match(/<search_notice>Live[^\n]*?<\/search_notice>/g);
+  assert.strictEqual(notices.length, f === 'ai-proxy.js' ? 2 : 1);
+  notices.forEach(n => has(n, RULE));
+  has(text, 'If no CALCULATION covers a deadline the user asks about, give the rule and the period, ' + RULE);
+  const prompt = text.split('\n').filter(l => /^ {2}research: '/.test(l))[0];
+  has(prompt, 'If there is no CALCULATION for a deadline you are asked about, give the rule and the period, ' + RULE);
+  return prompt;
+});
+assert.strictEqual(prompts[0], prompts[1]);
+
+// ───────── researchSources with a stubbed fetch: no network (F-20261221-1, -2) ─────────
+const LINE = 'no exact deadline was calculated';
+const reply = (status, body) => Promise.resolve({ ok: status === 200, status, text: () => Promise.resolve(''), json: () => Promise.resolve(body) });
+const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
+const modelSays = (content, stop_reason) => reply(200, { content, stop_reason });
+// Each round returns a thinking block and its calls (`calls` is one round, or a list of rounds), then DONE; `forced` answers a request that has a tool_choice.
+// legislation.gov.uk answers with an empty feed or a 503.
+async function research(question, calls, forced, opts){
+  const sent = [], logs = [];
+  const old = { fetch: global.fetch, error: console.error, warn: console.warn };
+  global.fetch = (url, init) => {
+    if(String(url).indexOf('https://api.anthropic.com/') !== 0) return reply(503, '');
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    if(body.tool_choice) return forced();
+    const now = (Array.isArray(calls[0]) ? calls : [calls])[sent.length - 1];
+    return now ? modelSays([{ type: 'thinking', thinking: 'x', signature: 'sig' }].concat(now), 'tool_use') : modelSays([{ type: 'text', text: 'DONE' }], 'end_turn');
+  };
+  console.error = console.warn = (...a) => { logs.push(a.map(String).join(' ')); };
+  try {
+    const out = await c.researchSources([{ role: 'user', content: question }], 'key', '', Object.assign({ budgetMs: 5000 }, opts));
+    return { out, sent, logs };
+  } finally { global.fetch = old.fetch; console.error = old.error; console.warn = old.warn; }
+}
+const Q = 'Mrs Example was dismissed on 3 March 2026. What is the last day to bring a claim?';
+const sum = [use('t1', 'calc_arithmetic', { expression: '620 * 2' })];       // something for the material, so the result is not ''
+const firstLimit = (out, text) => {
+  const m = out.match(/RESEARCH LIMITATIONS[^\n]*\n([^\n]*)/);
+  assert.ok(m && m[1].indexOf(text) !== -1, 'expected the first limitation to contain "' + text + '" in:\n' + out);
+};
+const noFacts = logs => logs.forEach(l => ['Example', 'dismissed', 'March', '2026', 'claim'].forEach(w => hasNot(l, w)));
+
+async function main(){
+  // A successful forced round: same tools as round 1, thinking block sent back unchanged, both dates given, no limitation line
+  const ok = () => modelSays([use('f1', 'calc_time_limit', { event_date: '2026-03-03', months: 3 }), use('f2', 'calc_time_limit', { event_date: '2026-03-03', months: 6 })], 'tool_use');
+  let r = await research(Q, sum, ok, { calcGraceMs: 3500 });
+  const forced = r.sent[r.sent.length - 1];
+  assert.deepStrictEqual(forced.tool_choice, { type: 'tool', name: 'calc_time_limit' });
+  assert.deepStrictEqual(forced.tools, r.sent[0].tools);
+  assert.strictEqual(forced.system, r.sent[0].system);
+  assert.strictEqual(forced.messages[1].content[0].type, 'thinking');
+  has(r.out, 'Tuesday 2 June 2026');
+  has(r.out, 'Wednesday 2 September 2026');
+  hasNot(r.out, LINE);
+  assert.deepStrictEqual(r.logs, []);
+
+  // Failures: the limitation line is first, and one log line holds the cause but nothing from the question
+  const timeout = () => { const e = new Error('dismissed on 3 March 2026'); e.name = 'TimeoutError'; return Promise.reject(e); };
+  const failures = [
+    [() => reply(529, {}), '529'], [() => reply(400, {}), '400'], [timeout, 'TimeoutError'],
+    [() => modelSays([use('f1', 'calc_time_limit', { event_date: '', months: 3 })], 'tool_use'), 'no usable inputs']
+  ];
+  for(const [answer, cause] of failures){
+    r = await research(Q, sum, answer, { calcGraceMs: 3500 });
+    firstLimit(r.out, LINE);
+    hasNot(r.out, 'CALCULATION: time limit');
+    assert.strictEqual(r.logs.length, 1, r.logs.join('\n'));
+    has(r.logs[0], '[research] forced deadline calculation failed');
+    has(r.logs[0], cause);
+    noFacts(r.logs);
+  }
+
+  // More than 8 failed lookups cannot push the line out
+  const bad = 'abcdefghijkl'.split('').map((x, i) => use('b' + i, 'read_legislation', { id: 'bad-' + x, provision: 'section 1' }));
+  r = await research(Q, [sum.concat(bad.slice(0, 6)), bad.slice(6)], () => reply(529, {}), { calcGraceMs: 3500 });
+  firstLimit(r.out, LINE);
+  assert.strictEqual(r.out.match(/\n- read_legislation: Invalid id/g).length, 1);      // 12 identical refusals are listed once
+
+  // No calcGraceMs (ai-proxy.js): no forced round, and the line is there
+  r = await research(Q, sum, ok, {});
+  assert.ok(r.sent.every(b => !b.tool_choice));
+  firstLimit(r.out, LINE);
+
+  // An EAT appeal: never forced, but the line is there
+  r = await research('Tribunal decision sent to parties 3 December 2026. What is the deadline to appeal to the EAT?', sum, ok, { calcGraceMs: 3500 });
+  assert.ok(r.sent.every(b => !b.tool_choice));
+  firstLimit(r.out, LINE);
+
+  // Calculated in round 1: no forced round and no line. No deadline asked about: no line
+  r = await research(Q, [use('t1', 'calc_time_limit', { event_date: '2026-03-03', months: 3 })], ok, { calcGraceMs: 3500 });
+  assert.ok(r.sent.every(b => !b.tool_choice));
+  hasNot(r.out, LINE);
+  r = await research('What notice must an employer give?', sum, ok, { calcGraceMs: 3500 });
+  hasNot(r.out, LINE);
+
+  // Nothing found and nothing calculated: '' as before (the callers' <search_notice> carries the rule)
+  r = await research(Q, [use('t1', 'read_legislation', { id: 'bad', provision: 'section 1' })], () => reply(529, {}), { calcGraceMs: 3500 });
+  assert.strictEqual(r.out, '');
+}
+process.exitCode = 1;       // stays 1 if main() never finishes
+main().then(() => { process.exitCode = 0; console.log('all calculator tests passed'); })
+  .catch(e => { console.error(e && e.stack || String(e)); process.exit(1); });
