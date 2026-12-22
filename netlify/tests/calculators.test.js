@@ -204,6 +204,7 @@ expectKind('Dismissed 3 March, ACAS 20 May to 10 June. Last day to claim?', true
 ].forEach(q => expectKind(q, false, false));
 // Follow-ups use the earlier user messages
 const first = 'Dismissed on 3 March 2026, ACAS 20 May 2026 to 10 June 2026. What is the last day to claim unfair dismissal?';
+const ecFirst = 'My client was dismissed on 3 March 2026. What is the deadline for an unfair dismissal claim?';
 [
   [first, 'What if Day B was 20 June instead?'],
   [first, 'and if Day B was 12 June?'],
@@ -212,7 +213,13 @@ const first = 'Dismissed on 3 March 2026, ACAS 20 May 2026 to 10 June 2026. What
   ['She was dismissed on 3 March 2026. Was it fair?', 'What is the last day for her to bring a claim?'],
   [first, 'Actually Day B was 20 June'],
   [first, 'Sorry, she was dismissed on 5 March 2026'],
-  [first, 'So what is the deadline now?']
+  [first, 'So what is the deadline now?'],
+  // F-20261222-3: early conciliation dates added later, and a bare "time limit?" after the facts of a tribunal case
+  [ecFirst, 'She contacted ACAS on 25 May 2026 and got the certificate on 10 June 2026. Does that change it?'],
+  [ecFirst, 'Early conciliation started 25 May 2026 and the certificate was issued 10 June 2026. Does that extend it?'],
+  [ecFirst, 'She has now been to ACAS: Day A 25 May 2026, Day B 10 June 2026.'],
+  [ecFirst, 'Does early conciliation from 25 May 2026 to 10 June 2026 extend that?'],
+  ['Client dismissed 3 March 2026 for whistleblowing.', 'What is the time limit?']
 ].forEach(m => expectKind(m, true, true));
 // An unrelated later question must not pick up the old date
 [
@@ -226,6 +233,13 @@ const first = 'Dismissed on 3 March 2026, ACAS 20 May 2026 to 10 June 2026. What
 ].forEach(m => expectKind(m, false, false));
 expectKind([first, 'Contract breached on 4 May 2021. What is the limitation period?'], true, false);
 expectKind(['Tribunal decision sent 3 December 2026. What is the deadline to appeal to the EAT?', 'What if it was 5 December 2026 instead?'], true, false);
+expectKind(['Tribunal judgment sent to the parties on 3 December 2026.', 'What is the time limit?'], true, false);
+[
+  [first, 'She was dismissed on 5 March 2026. Was it fair?'],
+  [first, 'Does a possession order made on 20 June 2026 change that?'],
+  ['Possession order made 3 December 2026.', 'What is the time limit?'],
+  ['Contract breached on 4 May 2021.', 'What is the time limit?']
+].forEach(m => expectKind(m, false, false));
 
 // ───────── calc_arithmetic refuses dates; ordinary sums still work (F-20261221-4) ─────────
 ['2026-12-03 + 42', '03/12/2026 + 42', '3/12/2026', '3.12.2026 + 1', '03-12-2026 + 42', '03/12/26 + 42', '2026/12/03 + 14'].forEach(expression => {
