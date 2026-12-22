@@ -328,10 +328,12 @@ async function doVerifyLink(){
     return;
   }
   if(hasSession){
-    // Email confirmed and signed in: continue as a returning signed-in user does
-    window.location.href = 'dashboard.html';
+    // Email confirmed and signed in. A new sign-up gets the first-run welcome (F-20261018-12).
+    window.location.href = link.type === 'signup' ? 'dashboard.html?welcome=1' : 'dashboard.html';
     return;
   }
+  // Confirmed but not signed in: remember it was a new sign-up, so doLogin opens the welcome
+  if(link.type === 'signup'){ try { sessionStorage.setItem('dave_first', '1'); } catch(e){} }
   backToSignIn('Thank you, that is confirmed. Sign in below to continue.');
 }
 
@@ -458,7 +460,9 @@ async function doLogin(){
   if(_fromPayment) session.planActive = true;
   localStorage.setItem('dave_session', JSON.stringify(session));
 
-  window.location.href = _fromPayment ? 'dashboard.html?welcome=paid' : 'dashboard.html';
+  var firstRun = false;
+  try { firstRun = sessionStorage.getItem('dave_first') === '1'; sessionStorage.removeItem('dave_first'); } catch(e){}
+  window.location.href = _fromPayment ? 'dashboard.html?welcome=paid' : (firstRun ? 'dashboard.html?welcome=1' : 'dashboard.html');
 }
 
 function showErr(msg){

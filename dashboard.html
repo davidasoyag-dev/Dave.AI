@@ -1912,11 +1912,28 @@ function vDash(){
     '</div>' +
   '</div>' : '';
 
+  // F-20261018-12: first-run guide while the account has no documents. Depends on the
+  // loaded documents list (not a URL flag), so Google sign-ups and new devices see it too.
+  // Not shown while documents are loading or failed to load. Static text only.
+  var getStarted = (docsLoaded && !docsLoadError && docs.length === 0)
+    ? '<div class="card" style="margin-bottom:24px">' +
+        '<div style="font-size:13px;font-weight:600;margin-bottom:6px">Get started</div>' +
+        '<div style="font-size:12px;color:var(--muted);margin-bottom:14px">Try one of these to see how Dave.AI works. The example draft and the sample contract are filled in for you, and nothing is sent until you press the button on that screen.</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' +
+          '<button type="button" class="btn btn-p" onclick="go(\'draft\');draftExample()">Try an example draft</button>' +
+          '<button type="button" class="btn btn-g" onclick="go(\'review\');rvExample()">Review our sample contract</button>' +
+          '<button type="button" class="btn btn-g" onclick="go(\'research\')">Ask an example question</button>' +
+        '</div>' +
+        '<div style="font-size:11px;color:var(--muted)">Leave out client names unless your firm has approved Dave.AI.</div>' +
+      '</div>'
+    : '';
+
   return '<div class="view">' +
     '<div class="view-head">' +
       '<div><div class="view-title">'+greeting+', '+escHtml(firstName)+'</div><div class="view-sub">'+(new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}))+'</div></div>' +
       '<div>'+trialBanner+'</div>' +
     '</div>' +
+    getStarted +
     '<div class="grid4" style="margin-bottom:24px">' +
       '<div class="stat"><div class="stat-lbl">Documents saved</div><div class="stat-val">'+docs.length+'</div><div class="stat-sub">in your history</div></div>' +
       '<div class="stat"><div class="stat-lbl">AI actions today</div><div class="stat-val" id="st-ai-today">'+usageNow.today+'</div><div class="stat-sub">counted by the server</div></div>' +
