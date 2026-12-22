@@ -3,7 +3,12 @@ const crypto = require('crypto');
 const research = require('../lib/search.js');
 
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-opus-5-6';
+// Opus 5.6 always thinks (adaptive) and returns a 400 for any thinking type
+// other than adaptive. Effort controls how much it thinks; thinking tokens
+// count toward max_tokens, so each feature gets extra room for them.
+const EFFORT = 'low';
+const THINKING_HEADROOM = 2000;
 const BRAVE_KEY = process.env.BRAVE_SEARCH_KEY;
 
 // CORS: only our own site may call this from a browser
@@ -247,12 +252,12 @@ function buildAnthropicBody(payload) {
     latestNews: feature === 'research' && payload.latest_news === true,
     body: {
       model: MODEL,
-      max_tokens: maxTokens,
+      max_tokens: maxTokens + THINKING_HEADROOM,
       system,
       messages,
-      // Sonnet 5.5 thinks by default and thinking counts toward max_tokens;
-      // keep the previous no-thinking behaviour (set server-side only).
-      thinking: { type: 'between_tools' }
+      // Set server-side only: no thinking field (adaptive is the default and
+      // the only mode Opus 5.6 accepts), effort low for speed and cost.
+      output_config: { effort: EFFORT }
     }
   };
 }

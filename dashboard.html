@@ -1323,7 +1323,7 @@ async function _aiHeaders(forceRefresh){
 // The server owns every system prompt (netlify/functions ai-stream.mjs /
 // ai-proxy.js, chosen by feature + opts.prompt); `sys` is not sent and callers
 // pass null.
-var AI_MODEL = 'claude-sonnet-5-5';
+var AI_MODEL = 'claude-opus-5-6';
 // On failure callAI/callAIStream do NOT return error text as an answer: callAI
 // returns null and callAIStream returns null (nothing arrived → caller may fall
 // back) or false (service overloaded → don't fall back). The friendly reason is
