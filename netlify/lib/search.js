@@ -895,6 +895,9 @@ const IT_RE = /\b(it|that|this) (was|is|were|had been)\b/i;
 const REFERS_RE = /\b(she|he|they|her|his|him|their|them|(my|our|the) client|the (claim|claimant|employee|ET1)|(that|this) (case|date)|(those|these) (dates|facts)|now|then|instead|claim(s|ing)?\s*([?.!,;]|$))/i;
 const CLAIM_WORD_RE = /\b(claim(s|ing)?|ET1)\b/i;
 const BARE_DEADLINE_RE = /\b(deadline|time[- ]limit|last (day|date)|in time|out of time|too late)\s*(now|then|instead)?\s*([?.!,;]|$|if\b)/i;
+// F-20261222-3: early conciliation dates, or "does that change/extend it?", given after a deadline question
+const EC_FACT_RE = /\b(day [ab]|acas|early conciliation|(EC|conciliation) certificate)\b/i;
+const CHANGE_VERB_RE = /\b(chang|affect|extend|alter)\w*\b/i;
 
 function deadlineQuestion(conv){
   const none = { dated: false, force: false };
@@ -903,7 +906,7 @@ function deadlineQuestion(conv){
   if(!users.length) return none;
   const last = users[users.length - 1], all = users.join('\n');
   const anyDate = q => DATE_RE.test(q) || PART_DATE_RE.test(q);
-  const change = CHANGE_RE.test(last) && anyDate(last);
+  const change = (CHANGE_RE.test(last) || EC_FACT_RE.test(last) || CHANGE_VERB_RE.test(last)) && anyDate(last);
   let asked = -1;                                     // the newest earlier message that asked about a deadline
   for(let i = users.length - 2; i >= 0 && asked === -1; i--) if(DEADLINE_RE.test(users[i])) asked = i;
   let facts, targets;
@@ -913,7 +916,8 @@ function deadlineQuestion(conv){
     else if(anyDate(last)){ facts = last; targets = [last]; }
     // no date in it: earlier dates count only if it points back to them ("What is the last day for her to claim?")
     else if(own && REFERS_RE.test(last)){ facts = all; targets = [last]; }
-    else if(BARE_DEADLINE_RE.test(last) && asked !== -1){ facts = all; targets = [last, users[asked]]; }
+    // "What is the time limit?" after the facts of a tribunal case: every message is checked for other kinds of deadline
+    else if(BARE_DEADLINE_RE.test(last) && (asked !== -1 || isTribunal(all))){ facts = all; targets = asked !== -1 ? [last, users[asked]] : users; }
     else return none;
   } else {
     // "What if Day B was 20 June instead?": a changed fact of the case. "What if it was 20 June?" counts only straight after the deadline question
