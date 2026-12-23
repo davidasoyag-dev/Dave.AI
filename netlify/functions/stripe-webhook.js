@@ -12,8 +12,7 @@ const PLAN_BY_PRICE_PENCE = { 4900: 'starter', 14900: 'pro', 29900: 'firm' };
 
 // Verify Stripe webhook signature
 function verifyStripeSignature(payload, sigHeader, secret) {
-  if (!secret) return true; // skip verification if secret not set yet
-  if (!sigHeader) return false; // secret is configured — a missing header is a forgery attempt, not a pass
+  if (!secret || !sigHeader) return false; // no secret or no signature: never trust the event
   try {
     const parts = sigHeader.split(',').reduce((acc, part) => {
       const [k, v] = part.split('=');
@@ -92,8 +91,15 @@ exports.handler = async (event) => {
   const sig = event.headers['stripe-signature'];
   const payload = event.body;
 
+  // Without a signing secret anyone could post a fake "payment completed" event,
+  // so refuse everything until it is set. 500 (not 4xx) so Stripe shows the failure and retries.
+  if (!STRIPE_WEBHOOK_SECRET) {
+    console.error('STRIPE_WEBHOOK_SECRET is not set; refusing the webhook');
+    return { statusCode: 500, body: 'Webhook not configured' };
+  }
+
   // Verify signature
-  if (STRIPE_WEBHOOK_SECRET && !verifyStripeSignature(payload, sig, STRIPE_WEBHOOK_SECRET)) {
+  if (!verifyStripeSignature(payload, sig, STRIPE_WEBHOOK_SECRET)) {
     console.error('Stripe signature verification failed');
     return { statusCode: 400, body: 'Invalid signature' };
   }
