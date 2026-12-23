@@ -18,6 +18,11 @@ create table if not exists public.profiles (
   chosen_plan  text        -- plan picked on the signup form; display only, never used for access
 );
 alter table public.profiles add column if not exists chosen_plan text;
+-- Set by the Stripe webhook when a plan is paid for (never writable by users)
+alter table public.profiles add column if not exists stripe_customer_id text;
+create index if not exists profiles_stripe_customer_id_idx
+  on public.profiles (stripe_customer_id)
+  where stripe_customer_id is not null;
 
 -- 2) DOCUMENTS: every draft / review / research, tied to its owner
 create table if not exists public.documents (
